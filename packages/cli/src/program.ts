@@ -445,6 +445,25 @@ export function createProgram(): Command {
       print(result, !!opts.pretty);
     });
 
+  // ── clearvo confirm-reporting-batch-correction <id> ──────────────────────────
+  // Approves the correction of an already-sent reporting batch (batch_review mode, needsAttention RECTIFICATION_REQUIRED,
+  // canConfirm true). Sends nothing itself: the next daily run sends the whole period as a correction.
+  program
+    .command('confirm-reporting-batch-correction <id>')
+    .description('Approve the correction of an already-sent reporting batch after late records were added (batch_review mode). Nothing is sent now: the next daily run sends the corrected period')
+    .requiredOption('--snapshot-version <n>', 'The batch\'s CURRENT snapshotVersion (from the batch list or detail); 409 BATCH_STALE if it changed')
+    .option('--dry-run', 'Check what would be approved without approving anything')
+    .option('--entity <id>', 'Entity ID (required for account-scoped keys)')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (id: string, opts: { snapshotVersion: string; dryRun?: boolean; entity?: string; pretty?: boolean }) => {
+      const snapshotVersion = Number(opts.snapshotVersion);
+      if (!Number.isInteger(snapshotVersion) || snapshotVersion < 0) { console.error('--snapshot-version must be a whole number, 0 or more.'); process.exit(1); }
+      const body: Record<string, unknown> = { snapshotVersion };
+      if (opts.dryRun) body.dryRun = true;
+      const result = await api('POST', `/reporting-batches/${encodeURIComponent(id)}/confirm-correction`, body, opts.entity ? { 'x-entity-id': opts.entity } : undefined);
+      print(result, !!opts.pretty);
+    });
+
   // ── clearvo rerun-many ───────────────────────────────────────────────────────
   // Re-runs many not-yet-sent invoices at once: by id, or by the same filters as the invoice list.
   // A large selection is worked through in batches by following nextCursor until done.

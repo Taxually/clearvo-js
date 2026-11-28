@@ -6,6 +6,15 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 **2026-11-10 release: `@clearvo/sdk` 0.7.0, `@clearvo/mcp` 0.8.0, `@clearvo/cli` 0.7.0** (previous npm versions: 0.6.0, 0.7.0, 0.6.0). One combined minor release of the "Unreleased" blocks below (fix an invoice with one call, opt-in platform rules, retry with master data, country coverage list); all of their backend changes are live in production. **Type-level breaking change:** `seller` is removed from `TaxCalculateRequest` (SDK) and the `calculate_tax` input schema (MCP); send `supplier` instead.
 
+## Unreleased — approve the correction of an already-sent e-reporting batch (publish after the backend PR with `POST /v1/reporting-batches/{id}/confirm-correction` is live; SDK 0.16.0, CLI 0.16.0, MCP 0.17.0)
+
+When late records are added to a reporting-batch period that was already sent, a `batch_review` batch reads `needsAttention.code` RECTIFICATION_REQUIRED with `canConfirm: true` and nothing is sent until you approve it. The new call records the approval; the next daily run sends the whole period as a correction. A `batch_auto` batch sends corrections itself and answers 409 `NOT_CORRECTION_READY`; a stale `snapshotVersion` answers 409 `BATCH_STALE` with `currentSnapshotVersion`. Batches also carry `submissionNote`, one plain sentence on when and how the batch (or its correction) is sent.
+
+- SDK: `confirmReportingBatchCorrection(id, { snapshotVersion }, { dryRun?, entityId? })` with `ConfirmReportingBatchCorrectionInput`, `...Response` and `...Preview` (`wouldApprove`); `ReportingBatch` gains `submissionNote`, `canReview`, `canConfirm`, `canExclude` and `blockedReason`.
+- CLI: new `clearvo confirm-reporting-batch-correction <id> --snapshot-version <n> [--dry-run] [--entity <id>]`.
+- MCP: new tool `confirm_reporting_batch_correction` (destructive, non-idempotent; dry run first); `list_reporting_batches` describes `submissionNote`, `canConfirm` and the new tool. New check: `npm run test:reporting-batch-correction`.
+- Not mirrored: the API-key listing and product enforcement and the 600 per minute send limit are dashboard (`/api/tenant/api-keys`) and server-side changes with no SDK, CLI or MCP surface.
+
 ## Unreleased — invoice timeline and bulk re-run results explain themselves (publish after the backend PRs 19728 and 19755 are live)
 
 `GET /v1/invoices/{id}` events carry `label`, `detail` (always present, says why), `tone` (success, danger, warning, neutral, info) and `isCurrent`. Each bulk re-run result carries `outcomeGroup` (released, still_held, unchanged, skipped, failed) and `reasonLabel`; the summary adds `released`, `stillHeld`, `unchanged` and `skippedInvoices`; the dry-run answer is `{ ok, wouldSubmit, selected, matched, wouldSkip }`. The warning `SUPPLIER_AUTO_FILLED_FROM_ENTITY` and the fact `supplierFilledFromEntity` are gone (a sale is always issued as the business profile; `sendingEntity` stays).

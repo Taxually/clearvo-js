@@ -108,6 +108,9 @@ import type {
   ListReportingBatchesResponse,
   GetReportingBatchResponse,
   ConfirmReportingBatchInput,
+  ConfirmReportingBatchCorrectionInput,
+  ConfirmReportingBatchCorrectionResponse,
+  ConfirmReportingBatchCorrectionPreview,
   ConfirmReportingBatchResponse,
   ExcludeFromReportingBatchInput,
   ExcludeFromReportingBatchResponse,
@@ -947,6 +950,21 @@ export class ClearvoClient {
    */
   confirmReportingBatch(id: string, input: ConfirmReportingBatchInput): Promise<ConfirmReportingBatchResponse> {
     return this.request('POST', `/reporting-batches/${encodeURIComponent(id)}/confirm`, input);
+  }
+
+  /**
+   * Approve the correction of an already-sent reporting batch. When late records are added to a period that was
+   * already sent and the batch is in `batch_review` mode, it reads `needsAttention.code` RECTIFICATION_REQUIRED with
+   * `canConfirm: true` and nothing is sent until you approve. This records the approval and the reviewer and sends
+   * nothing; the next daily run sends the whole period as a correction. A `batch_auto` batch sends corrections itself.
+   * Pass the batch's CURRENT snapshotVersion. With `{ dryRun: true }` it resolves with `{ wouldApprove }` and approves
+   * nothing. Throws a {@link ClearvoError}: 404 not found, 409 BATCH_STALE (the body carries `currentSnapshotVersion`;
+   * re-read and retry) or 409 NOT_CORRECTION_READY (no correction is waiting; Spain SII amends with amendSiiReport instead).
+   */
+  confirmReportingBatchCorrection(id: string, input: ConfirmReportingBatchCorrectionInput, options: { dryRun: true; entityId?: string }): Promise<ConfirmReportingBatchCorrectionPreview>;
+  confirmReportingBatchCorrection(id: string, input: ConfirmReportingBatchCorrectionInput, options?: { dryRun?: false; entityId?: string }): Promise<ConfirmReportingBatchCorrectionResponse>;
+  confirmReportingBatchCorrection(id: string, input: ConfirmReportingBatchCorrectionInput, options: { dryRun?: boolean; entityId?: string } = {}): Promise<ConfirmReportingBatchCorrectionResponse | ConfirmReportingBatchCorrectionPreview> {
+    return this.request('POST', `/reporting-batches/${encodeURIComponent(id)}/confirm-correction`, options.dryRun ? { ...input, dryRun: true } : input, entityHeaders(options.entityId));
   }
 
   /**

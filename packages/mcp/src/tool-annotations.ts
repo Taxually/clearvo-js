@@ -54,7 +54,7 @@ const DESTRUCTIVE = new Set<string>([
   'delete_client_tax_code', 'remove_entity_logo', 'delete_webhook', 'delete_customer', 'delete_supplier', 'erase_customer_address_data',
   'delete_bank_account', 'unsuppress_rule', 'disable_rule', 'delete_rules_engine_dataset_row', 'deregister_registration',
   'cancel_sii_report', 'amend_sii_report', 'reset_field_mappings', 'exclude_reporting_batch_item',
-  'confirm_reporting_batch',
+  'confirm_reporting_batch', 'confirm_reporting_batch_correction',
   // Irrevocable submissions to a tax authority / e-invoicing network, or sends that reach a counterparty.
   'submit_invoice', 'submit_invoices_bulk', 'submit_invoices_bulk_async', 'push_mx_cfdi', 'retry_invoice_with_master_data', 'rerun_invoice', 'rerun_invoices',
   // Voiding an already voided invoice answers 200 already_voided; a transmitted one is refused 409.
@@ -89,7 +89,7 @@ const NON_IDEMPOTENT = new Set<string>([
   // A second upload of the same file is refused 409 FILE_ALREADY_ADDED; a repeated replace re-deletes a file id that is gone.
   'upload_filing_data_file', 'replace_filing_data_file',
   // Second call fails (409: batch no longer awaiting confirmation).
-  'confirm_tax_calculation_import', 'confirm_reporting_batch',
+  'confirm_tax_calculation_import', 'confirm_reporting_batch', 'confirm_reporting_batch_correction',
 ]);
 
 const OPEN_WORLD = new Set<string>([

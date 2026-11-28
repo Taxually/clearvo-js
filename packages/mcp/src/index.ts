@@ -3223,7 +3223,8 @@ const BASE_TOOLS = [
       'server-computed overdueLabel ("N Spanish business days overdue") wherever a deadline has passed — never ' +
       'reconstruct these from the raw status codes. A batch_review batch in status ready_for_review is waiting ' +
       'for a human confirm (POST /v1/reporting-batches/{id}/confirm with its snapshotVersion) — nothing is sent ' +
-      'to AEAT until then.',
+      'to AEAT until then. Every batch carries submissionNote (one plain sentence on when and how it is sent, or on a pending correction) and canConfirm; ' +
+      'an already-sent batch_review batch with canConfirm true and needsAttention.code RECTIFICATION_REQUIRED has a correction waiting: approve it with confirm_reporting_batch_correction.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -3233,6 +3234,28 @@ const BASE_TOOLS = [
         page: { type: 'number', description: 'List only: 1-based page number (default 1).' },
         limit: { type: 'number', description: 'List only: results per page (default 50, max 200).' },
       },
+    },
+  },
+  {
+    name: 'confirm_reporting_batch_correction',
+    description:
+      'Approve the corrected set of a reporting batch that was already sent, after late records were added to it ' +
+      '(batch_review mode: list_reporting_batches shows needsAttention.code RECTIFICATION_REQUIRED, canConfirm true). ' +
+      'Nothing is sent by this call: it records your approval and the next daily run sends the whole period to the tax authority as a correction. ' +
+      'Read the batch\'s current snapshotVersion off list_reporting_batches first; a mismatch returns 409 BATCH_STALE with the real currentSnapshotVersion. ' +
+      '409 NOT_CORRECTION_READY means no correction is waiting for approval (batch_auto batches send corrections on their own). ' +
+      'ES SII amends through amend_sii_report / cancel_sii_report instead. Requires a write-scoped API key. ' +
+      'Check first: call it with dryRun true, show the user what would be approved, and only after they explicitly say yes call again without dryRun.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        id: { type: 'string', description: 'The reporting batch ID (a UUID) — from list_reporting_batches.' },
+        snapshotVersion: { type: 'integer', description: 'The batch\'s current snapshotVersion — read it off list_reporting_batches immediately before approving. Required: the optimistic-concurrency token.' },
+        dryRun: { type: 'boolean', description: 'Check this request without approving anything: answers { wouldApprove: { batchId, snapshotVersion } }.' },
+        confirmationToken: { type: 'string', description: 'Hosted MCP only: the confirmationToken returned by the dryRun of this exact request. Not needed here.' },
+        entityId: { type: 'string', description: 'Required for account-scoped keys; omit for entity-scoped keys.' },
+      },
+      required: ['id', 'snapshotVersion'],
     },
   },
   {
@@ -5298,6 +5321,11 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
       for (const k of ['status', 'entityId', 'page', 'limit'] as const) if (args[k] !== undefined) qs.set(k, String(args[k]));
       const q = qs.toString();
       return callApi('GET', `/reporting-batches${q ? `?${q}` : ''}`);
+    }
+
+    case 'confirm_reporting_batch_correction': {
+      const { id, snapshotVersion, entityId, dryRun, confirmationToken } = args as { id: string; snapshotVersion: number; entityId?: string; dryRun?: boolean; confirmationToken?: string };
+      return callApi('POST', `/reporting-batches/${encodeURIComponent(id)}/confirm-correction`, { snapshotVersion, ...(dryRun ? { dryRun } : {}), ...(confirmationToken ? { confirmationToken } : {}) }, entityId ? { 'x-entity-id': String(entityId) } : undefined);
     }
 
     case 'run_reporting_batch_sweep': {

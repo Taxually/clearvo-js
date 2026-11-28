@@ -2960,6 +2960,14 @@ export interface ReportingBatch {
   filedAt: string | null;
   readyAt: string | null;
   createdAt: string;
+  /** One plain sentence on when and how this batch (or its correction) is sent: automatically, or once you confirm; null when nothing is pending, for Spain SII (it amends through its own flow) and for a voided batch. */
+  submissionNote: string | null;
+  /** UI hint; the server checks every action itself. */
+  canReview: boolean;
+  /** True for a batch awaiting confirmation (confirmReportingBatch), and for an already-sent batch_review batch whose correction waits for approval (confirmReportingBatchCorrection; `needsAttention.code` RECTIFICATION_REQUIRED). */
+  canConfirm: boolean;
+  canExclude: boolean;
+  blockedReason: string | null;
 }
 
 export interface ReportingBatchRecordWarning {
@@ -3039,6 +3047,26 @@ export interface GetReportingBatchResponse {
 export interface ConfirmReportingBatchInput {
   /** The batch's CURRENT snapshotVersion from getReportingBatch(). */
   snapshotVersion: number;
+}
+
+export interface ConfirmReportingBatchCorrectionInput {
+  /** The batch's CURRENT snapshotVersion from getReportingBatch() or listReportingBatches(). */
+  snapshotVersion: number;
+}
+
+export interface ConfirmReportingBatchCorrectionResponse {
+  ok: true;
+  batch: { id: string; snapshotVersion: number; correctionApproved: true };
+}
+
+/** What `confirmReportingBatchCorrection(id, { snapshotVersion }, { dryRun: true })` answers; nothing is approved. */
+export interface ConfirmReportingBatchCorrectionPreview {
+  ok: true;
+  dryRun: true;
+  operation: 'reporting_batch.confirm_correction';
+  wouldApprove: { batchId: string; snapshotVersion: number };
+  /** Hosted MCP only: send it back on the live call. */
+  confirmationToken?: string;
 }
 
 export interface ConfirmReportingBatchResponse {
