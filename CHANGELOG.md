@@ -38,6 +38,61 @@ Reporting batches are listed oldest period first, empty periods outside the date
 - SDK: `ReportingBatch.deadlineNote: string | null` (why `reportBy` is null).
 - MCP: `list_reporting_batches` and `update_reporting_obligations` descriptions updated.
 
+## Unreleased — platform faults are never a rejection (publish after the backend PR is live)
+
+A temporary platform problem (database unavailable, a missing permission during a release, a timeout) no longer rejects a document. Before the document is stored the answer is 503 `SERVICE_TEMPORARILY_UNAVAILABLE` (`retryable: true`, `Retry-After` 3 to 8 seconds): retry the same request. After it is stored the answer is 200 with reason `HELD_PLATFORM_FAULT` (errorCode `DEPENDENCY_UNAVAILABLE`), which Clearvo retries itself.
+
+- SDK: the `send` documentation names `SERVICE_TEMPORARILY_UNAVAILABLE` and the `HELD_PLATFORM_FAULT` hold. No type change.
+- MCP: the `submit_invoice` description says the same, matching the hosted connector.
+- CLI: no change.
+- npm release needs: wording only, so it rides with the next combined release; no version bump of its own.
+
+## Unreleased — void transactions (publish after the backend void PR is live)
+
+An invoice that has not been transmitted can be voided: it becomes VOIDED (terminal, never sent, its invoice number free again, the record kept with who voided it, when and why). `POST /v1/invoices/{id}/void`, `POST /v1/invoices/void` (1 to 500 ids; every invoice handled on its own), `POST /v1/send/bulk/{batchId}/void` (a CSV upload) and `POST /v1/reporting-batches/{id}/void` (e-reporting). An invoice that was already transmitted is refused with `CANNOT_VOID_<STATUS>` (409 on a single void; a `skipped` item in the bulk and batch forms); a confirmed or submitted reporting batch refuses with `BATCH_LOCKED` / `BATCH_ALREADY_SUBMITTED`. Voiding twice answers 200 with `result: "already_voided"`. Sending a voided invoice again is accepted and carries a `PREVIOUSLY_VOIDED` warning. The old DISCARDED reads as VOIDED; on the invoice status model a voided invoice is `status: SKIPPED`, `reason: MERCHANT_VOIDED`.
+
+- SDK: `voidInvoice(id, { reason? }, entityId?)`, `voidInvoices({ ids, reason? }, entityId?)`, `voidBulkUpload(batchId, { reason? }, entityId?)`, `voidReportingBatch(id, { reason? }, entityId?)`; new types `VoidInvoiceInput`, `VoidInvoicesInput`, `VoidInvoiceResponse`, `VoidInvoicesResponse`, `VoidBatchResponse`, `VoidItem`, `VoidItemVoided`, `VoidItemSkipped`, `VoidedStatus`.
+- MCP: new tools `void_invoice` and `void_invoices` (the latter takes exactly one of `ids`, `batchId`, `reportingBatchId`; same schema as the hosted connector).
+- CLI: `clearvo void-invoice <id>`, `clearvo void-invoices <ids...>`, `clearvo void-bulk-upload <batchId>`, `clearvo void-reporting-batch <id>`, each with `[--reason <text>] [--entity <id>] [--pretty]`.
+- The generated contract file and the MCP `list_invoices` reason enum now carry `MERCHANT_VOIDED` in place of `MERCHANT_DISCARDED`, matching the published OpenAPI (the old DISCARDED name is still accepted by the API as a filter).
+- npm release needs: the backend PR must be live first; then publish `@clearvo/sdk` 0.15.0, `@clearvo/cli` 0.15.0, `@clearvo/mcp` 0.16.0 per "Releasing" in the README (the PR carries `Depends-on-backend`).
+
+## Unreleased — UAE e-invoicing provider appointment (publish after the backend UAE e-invoicing PR is live)
+
+UAE e-invoices are sent through Taxually's accredited provider, which the customer appoints in their own EmaraTax account. Three new calls read the appointment and tell Clearvo the customer has done it. Status is `not_appointed | pending | appointed | revoked | failed`; `providerName` is always "Taxually"; `instructions` lists the steps for the current status.
+
+- SDK 0.14.0: new `getAeProviderAppointment(entityId?)` and `requestAeProviderAppointment(entityId?)`; new types `AeProviderAppointment`, `AeProviderAppointmentStatus`.
+- MCP 0.15.0: new tools `get_ae_provider_appointment` (read-only) and `request_ae_provider_appointment`.
+- CLI 0.14.0: new `clearvo ae appointment [--entity]` and `clearvo ae appointment request [--entity]`.
+- npm release needs: the backend PR must be live first; then publish `@clearvo/sdk` 0.14.0, `@clearvo/cli` 0.14.0, `@clearvo/mcp` 0.15.0 per "Releasing" in the README (the PR carries `Depends-on-backend`).
+
+## Unreleased — PDF of every received document (publish after the backend PR is live)
+
+`GET /v1/documents/{id}?format=pdf` now answers for EVERY received (inbound) document in any country: the authority PDF, else the archived original PDF, else the NFS-e DANFSe, else a Clearvo-generated readable copy of the received electronic invoice (the XML is the legal record; headers `X-Taxually-Pdf-Source: rendered`, `x-clearvo-rendition: generated`). 422 `PDF_NOT_RENDERABLE` only when the record has no stored data object. `pdfUrl` and the download list on invoice reads now include it for received documents.
+
+- SDK 0.13.0: new `downloadDocumentPdf(id, entityId?)` returning `{ data, mimeType, source, rendition }`; new type `DownloadedDocumentPdf`; `rendition` doc updated.
+- MCP 0.14.0: `list_invoices` and `get_invoice` descriptions document the received-document PDF and its serving order (no new tool: the bytes are binary).
+- CLI 0.13.0: new `clearvo invoices download-pdf <id> [--out] [--entity]`.
+- npm release needs: the backend PR must be live first; then publish `@clearvo/sdk` 0.13.0, `@clearvo/cli` 0.13.0, `@clearvo/mcp` 0.14.0 per "Releasing" in the README.
+
+## Unreleased — tax number batches of up to 1,000 (publish after the backend tax number batch PR is live)
+
+`validate-batch` now takes up to 1,000 tax numbers. Up to 20 are answered at once, exactly as before; 21 to 1,000 start a background job that you read until it completes. New optional `formatOnly` checks the number format only and never contacts an authority. Daily limit 10,000 numbers (429 past it); more than 1,000 in one request is a 400. The separate `validate-batch/async` route is deprecated (the same job, always started as a background job); the SDK, CLI and MCP never used it.
+
+- SDK 0.12.0: `validateTaxNumbersBatch(items, { formatOnly? })` now returns `TaxNumberBatchResult | TaxNumberBatchJobAccepted` (type-level change: narrow with `'jobId' in result`). New `getTaxNumberBatchJob(jobId)` and `validateTaxNumbersBatchAndWait(items, { formatOnly?, pollIntervalMs?, timeoutMs?, onProgress? })`, which polls a background job to completion and throws if the job fails or the timeout passes. New types `TaxNumberBatchJobAccepted`, `TaxNumberBatchJob`, `TaxNumberBatchJobStatus`, `ValidateTaxNumbersBatchOptions`, `ValidateTaxNumbersBatchWaitOptions`.
+- MCP 0.13.0: `validate_tax_numbers_batch` accepts `formatOnly` and says up to 20 are immediate and more returns a job; new read-only tool `get_tax_number_batch_job`.
+- CLI 0.12.0: `clearvo validate-tin-batch` takes up to 1,000 rows, waits for a background job and prints progress on stderr, with `--format-only`, `--no-wait` and `--interval`; output for 20 or fewer is unchanged. New `clearvo validate-tin-batch-job <jobId>`.
+- npm release needs: the backend PR must be live first; then publish `@clearvo/sdk` 0.12.0, `@clearvo/cli` 0.12.0, `@clearvo/mcp` 0.13.0 per "Releasing" in the README (the PR carries `Depends-on-backend` and merges itself when the backend release lands).
+
+## Unreleased — tax number evidence: reference numbers, lookups and check history (publish after the backend tax number evidence PR is live)
+
+Tax number checks now keep the authority's reference number (the proof of the check), its date, and the registered name and address, and you can read them back. SDK 0.11.0, MCP 0.12.0, CLI 0.11.0 (minor).
+
+- SDK: `TaxNumberValidateResponse` now matches the real response: `authority` carries `requestId` (reference number), `requestDate` (ISO date or null), `checkedAt`, `extra`, and the response carries `countryCode`, `normalized`, `format`, `formatValid`, `cached`. `country`, `name`, `address` and `status` are now optional (the API returns the registered name and address under `authority`). New `listTaxNumberLookups(params)` and `queryTaxNumberCheckHistory({ items, asOf?, includeChecks? })` with full types.
+- MCP: new tools `list_tax_number_lookups` and `query_tax_number_check_history` (same name as the hosted connector); `validate_tax_number` description names the reference number.
+- CLI: new `clearvo tax-number-lookups` and `clearvo tax-number-history`.
+- npm release needs: the backend PR must be live first (the new fields and `requestDate`/name/address on history only exist after it); then publish `@clearvo/sdk` 0.11.0, `@clearvo/cli` 0.11.0, `@clearvo/mcp` 0.12.0 per "Releasing" in the README.
+
 ## Unreleased — invoice number on bulk re-run results (publish after the backend bulk re-run PR is live)
 
 Each result in the bulk re-run answer (`POST /v1/invoices/rerun`) now carries `invoiceNumber`, the invoice's own number, or null when the id was not found or the invoice has no number. The `nextCursor` is an opaque string: pass it back unchanged. The CLI `rerun-many` prints results as returned, so it gains the field with no code change.

@@ -599,7 +599,7 @@ const BASE_TOOLS = [
       'RECEIVED with a PROCESSING_DELAYED warning means a temporary problem interrupted processing after the document was stored: do not resend, Clearvo re-runs it; follow it with poll_status. ' +
       'ACCUMULATED (France e-reporting, Spain SII batches) is a 200 too, not a 202. ' +
       'Error bodies that store the document also carry its `id`. warnings[] can include IDEMPOTENCY_KEY_REUSED_ACROSS_DOCUMENTS (an x-idempotency-key reused for a different document never blocks it: it is processed under its own identity, so use a distinct key per document or omit it) and NO_IDENTITY_NO_DEDUP (no invoice identity to deduplicate on: a blind retry stores a second record). ' +
-      'HTTP 4xx is only for a malformed request, an authentication or plan problem, a rate limit (429) and the 409 below; 5xx only when nothing could be stored (503 INGEST_UNAVAILABLE, retry). An edited resend of an already-processed document is refused with 409 IDEMPOTENT_BODY_MISMATCH: send a correction or a credit note instead. A transaction the tax-mandate engine cannot map to any ' +
+      'HTTP 4xx is only for a malformed request, an authentication or plan problem, a rate limit (429) and the 409 below; 5xx only when nothing could be stored (503 INGEST_UNAVAILABLE or 503 SERVICE_TEMPORARILY_UNAVAILABLE: retry the same request after Retry-After). A temporary platform fault after the document is stored is 200 HELD_PLATFORM_FAULT (errorCode DEPENDENCY_UNAVAILABLE), retried automatically: do not resend. An edited resend of an already-processed document is refused with 409 IDEMPOTENT_BODY_MISMATCH: send a correction or a credit note instead. A transaction the tax-mandate engine cannot map to any ' +
       'country\'s compliance rule (a configuration gap, never a data problem with this specific ' +
       'invoice) is WAITING_FOR_PLATFORM with reason `HELD_UNMAPPED_DECISION` for ANY country — not Spain-specific — with ' +
       '`holdReason`/`actionOwner` (\'platform\') attached; a Spain SII submission additionally ' +
@@ -1109,6 +1109,44 @@ const BASE_TOOLS = [
     },
   },
   {
+    name: 'void_invoice',
+    description:
+      'Void one invoice that has not been transmitted: it becomes VOIDED (terminal, never sent, its invoice number is free again; the record is kept, not deleted). ' +
+      'Works for every source (API, CSV upload, connector, dashboard) and for an invoice waiting in a reporting batch (it leaves the batch for good). ' +
+      'Voidable: anything never sent, including held, needs-info, set-up-needed, unsupported/no-mandate and an invoice our own validation rejected before sending. ' +
+      'Not voidable: anything transmitted (pending, delivered, accepted, an authority rejection, cancelled): 409 CANNOT_VOID_<STATUS>; correct those with a credit note or the correction tools. ' +
+      '409 BATCH_LOCKED / BATCH_ALREADY_SUBMITTED if its reporting batch is confirmed or submitted. Voiding an already voided invoice answers 200 with result already_voided. 404 if unknown. ' +
+      'get_invoice and list_invoices carry canVoid, true exactly when this call would void the invoice now: check it instead of guessing from the status. ' +
+      'Sending the same invoice again afterwards is accepted and carries a PREVIOUSLY_VOIDED warning. On the invoice status model a voided invoice reads as status SKIPPED, reason MERCHANT_VOIDED. Requires a write-scoped API key.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        id: { type: 'string', description: 'The invoice id (from submit_invoice, list_invoices or get_invoice).' },
+        reason: { type: 'string', description: 'Optional free-text reason (up to 1000 characters), stored with who voided it and when.' },
+        entityId: { type: 'string', description: 'Required for account-scoped keys; omit for entity-scoped keys.' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'void_invoices',
+    description:
+      'Void many invoices that have not been transmitted, in one call (1 to 500 ids), or every untransmitted invoice of one CSV upload (batchId) or one reporting batch (reportingBatchId). ' +
+      'Pass exactly one of ids, batchId or reportingBatchId. Each invoice is handled on its own: a transmitted one is skipped with code CANNOT_VOID_<STATUS> and never stops the others. ' +
+      'Returns voided, alreadyVoided, skipped and a per-invoice items array. Voiding takes an invoice out of its reporting batch for good; a batch left empty becomes voided. ' +
+      'Requires a write-scoped API key.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, description: 'Invoice ids to void (at most 500).' },
+        batchId: { type: 'string', description: 'A CSV upload (batch) id: void every untransmitted invoice of that upload.' },
+        reportingBatchId: { type: 'string', description: 'A reporting batch id (from list_reporting_batches): void every invoice waiting in it.' },
+        reason: { type: 'string', description: 'Optional free-text reason (up to 1000 characters).' },
+        entityId: { type: 'string', description: 'Required for account-scoped keys; omit for entity-scoped keys.' },
+      },
+    },
+  },
+  {
     name: 'get_sii_reconciliation',
     description:
       'Fetch one AEAT Spain SII Consulta reconciliation run — the scheduled sweep that compares this ' +
@@ -1295,7 +1333,7 @@ const BASE_TOOLS = [
     name: 'validate_tax_number',
     description:
       'Validate a business tax number against the official authority for that country. ' +
-      'Returns whether the number is valid and, when available, the registered business name and address. ' +
+      'Returns whether the number is valid and, when available, the registered business name and address (authority.name, authority.address) and the authority\'s reference number for the check (authority.requestId) with its date (authority.requestDate). ' +
       'Supports EU VIES (all 27 EU member states), HMRC (UK), Brreg (Norway), ABN Lookup (Australia), ' +
       'and 100+ other countries. ' +
       'Romania, Czechia and Slovakia also return national VAT-payer register detail under authority.extra (anaf, mfcr, fs); for Slovakia, valid means currently registered for VAT, cancellationGrounds and deregistered are warnings only, and extra.fs.attribution (CC BY 4.0) must be shown wherever Slovak register data is displayed. ' +
@@ -1567,6 +1605,35 @@ const BASE_TOOLS = [
         entityId: { type: 'string', description: 'Entity to connect. Required for account-scoped keys; omit for entity-scoped keys.' },
       },
       required: ['returnUrl'],
+    },
+  },
+  {
+    name: 'get_ae_provider_appointment',
+    description:
+      'Read where the entity\'s appointment of Taxually\'s accredited UAE e-invoicing provider stands. UAE e-invoices are sent through ' +
+      'that provider, and the customer must appoint it in their own EmaraTax account first. Returns status (not_appointed | pending | ' +
+      'appointed | revoked | failed), providerName (always "Taxually"), instructions (ordered steps the customer follows for the current ' +
+      'status), and requestedAt / appointedAt / reason when they apply. Invoices sent before status is appointed are held with a ' +
+      'setup-needed status, not lost.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        entityId: { type: 'string', description: 'Entity to read. Required for account-scoped keys; omit for entity-scoped keys.' },
+      },
+    },
+  },
+  {
+    name: 'request_ae_provider_appointment',
+    description:
+      'Tell Clearvo the customer has appointed Taxually\'s accredited UAE e-invoicing provider in their own EmaraTax account. Call it only ' +
+      'after the customer has done that (get_ae_provider_appointment returns the steps). Moves status from not_appointed, failed or revoked ' +
+      'to pending; Clearvo then confirms the appointment automatically, so read get_ae_provider_appointment until status is appointed. ' +
+      'Calling it again while pending changes nothing. Returns the same object as get_ae_provider_appointment.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        entityId: { type: 'string', description: 'Entity to act on. Required for account-scoped keys; omit for entity-scoped keys.' },
+      },
     },
   },
   {
@@ -1934,13 +2001,14 @@ const BASE_TOOLS = [
       'Filter by country, status, reason, customer response, or date. ' +
       'An invoice held for an unmapped tax code (SETUP_NEEDED, errorCode TAX_CODE_UNMAPPED) has no tax treatment, so no mandate and no country yet: its country and transactionId are null and the country filter never matches it. ' +
       'Returns submission timestamps, ingestedAt (the instant the platform first ingested the document, stamped once and never changed; rule windows are judged against it), and per invoice `status`, `stage`, `reason`, `statusLabel`, `terminal`, `issues[]`, `customerResponse` and authority reference numbers. ' +
+      'Every invoice carries canVoid (boolean): true exactly when void_invoice would void it right now; never decide that from the status yourself. ' +
       'Use this to audit submitted invoices, find invoices that are still PENDING or WAITING_FOR_YOU, ' +
       'or identify REJECTED invoices that need to be resubmitted. ' +
       'Received documents (direction inbound, e.g. an inbound Peppol invoice) also carry intakeChannel, receivedAt, ' +
       'validationOutcome (E_INVOICE, E_INVOICE_WITH_FLAGS, FORMAT_ERROR, PROFILE_NOT_SUFFICIENT, NOT_AN_EINVOICE, BUSINESS_RULE_ERROR, ' +
       'NOT_VALIDATED), validation (what was checked against which rule set and version, with error/warning counts and a summary; ' +
       'the findings are on get_invoice), attachments (the supplier\'s supporting documents, listed only, never the bytes), ' +
-      'rendition (original | generated | none: how the PDF read answers) and supersededBy. ' +
+      'rendition (original | generated | none: how the PDF read answers; every received document in any country has a PDF, the generated one being a readable copy of the received e-invoice whose XML is the legal record) and supersededBy. ' +
       'Paginate using the nextCursor / prevCursor values returned in each response: pass nextCursor as after_id to advance forward.',
     inputSchema: {
       type: 'object' as const,
@@ -1972,7 +2040,7 @@ const BASE_TOOLS = [
     description:
       'Fetch complete detail for a single invoice by its Clearvo ID or authority reference number ' +
       '(SDI IdentificativoSdI, KSeF referenceNumber, NAV ID, etc.). ' +
-      'Returns everything in list_invoices (including ingestedAt), plus `nextStep` ({actor, message, fixUrl?} or null: who must act and where), the same fields poll_status and submit_invoice return, plus: full event log (each event has label, detail saying why it happened, tone and isCurrent), country authority references, ' +
+      'Returns everything in list_invoices (including ingestedAt and canVoid, true exactly when void_invoice would void it now), plus `nextStep` ({actor, message, fixUrl?} or null: who must act and where), the same fields poll_status and submit_invoice return, plus: full event log (each event has label, detail saying why it happened, tone and isCurrent), country authority references, ' +
       'upstream error code and message, a suggested action when the invoice was rejected, ' +
       'the submitted XML, and the invoice lines as submitted — each line carries `taxRate` and `taxAmount`, and the ' +
       'invoice total is `totalTax` (the retired `vatRate`/`vatAmount`/`totalVat` names are never returned). For a Spain SII invoice, also returns siiDetail (estado, csv, ' +
@@ -1998,8 +2066,10 @@ const BASE_TOOLS = [
       'document is valid, compliant or approved. Also attachments (the supplier\'s own supporting documents, listed only), ' +
       'rendition (original = the archived PDF, generated = a labelled readable copy rendered from the structured data and not an ' +
       'invoice in its own right, none = the PDF read would answer 422) and supersededBy (the corrected re-send that replaced a ' +
-      'needs-review record). The pdfUrl of a received document returns that readable copy for any received Peppol/e-invoice; when ' +
-      'it cannot be rendered it answers an explicit 422 code (for example PDF_SCRIPT_UNSUPPORTED) rather than a 500, and pdfUrl is omitted. ' +
+      'needs-review record). The pdfUrl of a received document (any country) returns, in this order: the authority PDF, the archived original PDF, ' +
+      'the NFS-e DANFSe, else a Clearvo-generated readable copy labelled as a readable copy of the received electronic invoice (the XML is the legal record; ' +
+      'response headers X-Taxually-Pdf-Source: rendered, x-clearvo-rendition: generated). It answers 422 PDF_NOT_RENDERABLE and is omitted only when the record has ' +
+      'no stored data object. This tool returns the link, not the bytes; download it with the same credentials (GET /v1/documents/{id}?format=pdf, or `clearvo invoices download-pdf`). ' +
       'Use this to investigate a specific rejection, retrieve the XML for auditing, ' +
       'or check whether a suggested action has been applied.',
     inputSchema: {
@@ -2300,7 +2370,8 @@ const BASE_TOOLS = [
   {
     name: 'validate_tax_numbers_batch',
     description:
-      'Validate up to 20 tax/VAT numbers in a single request. ' +
+      'Validate 1 to 1,000 tax/VAT numbers in a single request. Up to 20 numbers are checked immediately and the full result comes back. ' +
+      '21 to 1,000 numbers return a background job ({ jobId, total, status: "pending" }): read its progress and results with get_tax_number_batch_job until status is completed. More than 1,000 is refused; the daily limit is 10,000 numbers. ' +
       'More efficient than calling validate_tax_number individually when processing a list of counterparties. ' +
       'Each result includes format validity, authority check status, and registered business name where available.',
     inputSchema: {
@@ -2308,7 +2379,7 @@ const BASE_TOOLS = [
       properties: {
         items: {
           type: 'array',
-          description: 'Up to 20 tax numbers to validate',
+          description: 'Tax numbers to validate: up to 20 are answered immediately, 21 to 1,000 start a background job',
           items: {
             type: 'object',
             properties: {
@@ -2319,6 +2390,68 @@ const BASE_TOOLS = [
             required: ['countryCode', 'taxNumber'],
           },
         },
+        formatOnly: { type: 'boolean', description: 'When true, check the number format only; no live authority lookup. Default false.' },
+      },
+      required: ['items'],
+    },
+  },
+  {
+    name: 'get_tax_number_batch_job',
+    description:
+      'Read a background tax number batch job started by validate_tax_numbers_batch with more than 20 numbers: status (pending, processing, completed, failed), total, completed, passed, failed and the results so far. ' +
+      'Poll every few seconds until status is completed or failed. Read-only. A job id that is not yours is a 404.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        jobId: { type: 'string', description: 'The jobId returned by validate_tax_numbers_batch' },
+      },
+      required: ['jobId'],
+    },
+  },
+  {
+    name: 'list_tax_number_lookups',
+    description:
+      'List the tax number checks stored for this business profile (newest first), with the registered name, address and the authority\'s reference number (authorityRequestId) and its date (authorityRequestDate) where the authority gave them. ' +
+      'Read-only: it reads past checks and never contacts the authority (use validate_tax_number for a fresh check). ' +
+      'The response also carries pagination and 30-day stats.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        countryCode: { type: 'string', description: 'Only checks for this ISO 3166-1 alpha-2 country code' },
+        valid: { type: 'boolean', description: 'true for valid numbers only, false for invalid only' },
+        from: { type: 'string', description: 'Only checks on or after this date (YYYY-MM-DD)' },
+        to: { type: 'string', description: 'Only checks on or before this date (YYYY-MM-DD)' },
+        page: { type: 'integer', description: '1-based page (default 1)' },
+        limit: { type: 'integer', description: 'Rows per page, 1 to 100 (default 50)' },
+      },
+    },
+  },
+  {
+    name: 'query_tax_number_check_history',
+    description:
+      'For up to 500 tax/VAT numbers, return the stored authority check that applies on a given date, with the authority consultation ' +
+      'reference number (the proof), and the registered name, address, status and the authority\'s date for the check where stored. Use it to answer "was this number valid on this date?" for a filing period. Read-only: it reads past checks ' +
+      'and never contacts the authority (use validate_tax_number for a fresh check). A check applies when it lies strictly less than ' +
+      'applicableWindowDays (default 30) from asOf; the nearest one wins, ties to the later. applicable is null when none qualifies. ' +
+      'Numbers are re-checked automatically once their latest check is older than 10 days.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        items: {
+          type: 'array',
+          description: 'Up to 500 numbers',
+          items: {
+            type: 'object',
+            properties: {
+              taxNumber: { type: 'string', description: 'The tax/VAT number. Include the country prefix when countryCode is omitted.' },
+              countryCode: { type: 'string', description: 'ISO 3166-1 alpha-2 country code; derived from the number prefix when omitted' },
+              registryType: { type: 'string', description: 'Restrict to one registry type (e.g. "vat"); all types when omitted' },
+            },
+            required: ['taxNumber'],
+          },
+        },
+        asOf: { type: 'string', description: 'Date (YYYY-MM-DD) or ISO timestamp the answer is for; now when omitted' },
+        includeChecks: { type: 'boolean', description: 'Also return every stored check, oldest first (default false)' },
       },
       required: ['items'],
     },
@@ -4541,7 +4674,7 @@ const BASE_TOOLS = [
 // profile takes an optional entityId. Entity-agnostic tools (listing, reference data, creating a profile) never do.
 const ENTITY_AGNOSTIC_TOOLS: ReadonlySet<string> = new Set([
   'list_entities', 'create_entity', 'invite_team_member', 'list_tax_categories', 'list_country_coverage',
-  'validate_tax_number', 'validate_tax_numbers_batch', 'get_test_case_catalogue', 'get_requirements',
+  'validate_tax_number', 'validate_tax_numbers_batch', 'get_tax_number_batch_job', 'get_test_case_catalogue', 'get_requirements',
   'get_rules_engine_schema', 'get_registration_field_definitions', 'get_entity_fact_definitions',
   'get_query_fields', 'get_filing_upload_template',
 ]);
@@ -4610,6 +4743,22 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
         ...(ids ? { ids } : {}), ...(filter ? { filter } : {}), ...(cursor ? { cursor } : {}), ...(batchSize ? { batchSize } : {}),
         ...(dryRun ? { dryRun } : {}), ...(confirmationToken ? { confirmationToken } : {}),
       }, entityId ? { 'x-entity-id': String(entityId) } : undefined);
+    }
+
+    case 'void_invoice': {
+      const { id, reason, entityId } = args as { id: string; reason?: string; entityId?: string };
+      return callApi('POST', `/invoices/${encodeURIComponent(id)}/void`, { ...(reason !== undefined ? { reason } : {}) }, entityId ? { 'x-entity-id': String(entityId) } : undefined);
+    }
+
+    case 'void_invoices': {
+      const { ids, batchId, reportingBatchId, reason, entityId } = args as { ids?: string[]; batchId?: string; reportingBatchId?: string; reason?: string; entityId?: string };
+      const given = [ids, batchId, reportingBatchId].filter((v) => v !== undefined).length;
+      if (given !== 1) return { ok: false, error: { code: 'VOID_TARGET_REQUIRED', message: 'Pass exactly one of ids, batchId or reportingBatchId.' } };
+      const headers = entityId ? { 'x-entity-id': String(entityId) } : undefined;
+      const body = reason !== undefined ? { reason } : {};
+      if (batchId) return callApi('POST', `/send/bulk/${encodeURIComponent(batchId)}/void`, body, headers);
+      if (reportingBatchId) return callApi('POST', `/reporting-batches/${encodeURIComponent(reportingBatchId)}/void`, body, headers);
+      return callApi('POST', '/invoices/void', { ids, ...body }, headers);
     }
 
     case 'get_sii_reconciliation': {
@@ -4710,6 +4859,16 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
     case 'create_fr_platform_connect_link': {
       const { entityId, ...rest } = args as { entityId?: string } & Record<string, unknown>;
       return callApi('POST', '/fr/platform-connect-link', rest, entityId ? { 'x-entity-id': String(entityId) } : undefined);
+    }
+
+    case 'get_ae_provider_appointment': {
+      const { entityId } = args as { entityId?: string };
+      return callApi('GET', '/ae/provider-appointment', undefined, entityId ? { 'x-entity-id': String(entityId) } : undefined);
+    }
+
+    case 'request_ae_provider_appointment': {
+      const { entityId } = args as { entityId?: string };
+      return callApi('POST', '/ae/provider-appointment/request', {}, entityId ? { 'x-entity-id': String(entityId) } : undefined);
     }
 
     case 'poll_fr_inbound': {
@@ -4915,8 +5074,24 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
       return callApi('POST', '/receive/simulate', body, entityId ? { 'x-entity-id': String(entityId) } : undefined);
     }
 
+    case 'list_tax_number_lookups': {
+      const qs = new URLSearchParams();
+      for (const k of ['countryCode', 'valid', 'from', 'to', 'page', 'limit']) {
+        const v = (args as Record<string, unknown>)[k];
+        if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+      }
+      const q = qs.toString();
+      return callApi('GET', `/tax-numbers/lookups${q ? `?${q}` : ''}`);
+    }
+
+    case 'query_tax_number_check_history':
+      return callApi('POST', '/tax-numbers/check-history', args);
+
     case 'validate_tax_numbers_batch':
       return callApi('POST', '/tax-numbers/validate-batch', args);
+
+    case 'get_tax_number_batch_job':
+      return callApi('GET', `/tax-numbers/validate-batch/${encodeURIComponent(String(args.jobId))}`);
 
     case 'list_registrations': {
       const qs = new URLSearchParams();

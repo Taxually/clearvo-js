@@ -490,6 +490,56 @@ export function createProgram(): Command {
       print({ results, summary: { ...summary, skippedInvoices } }, !!opts.pretty);
     });
 
+  // ── clearvo void-invoice <id> / void-invoices <ids...> / void-bulk-upload <batchId> / void-reporting-batch <id> ──
+  // Void invoices that have not been transmitted: they become VOIDED (never sent, invoice number free again, record kept).
+  // A transmitted invoice is refused 409 CANNOT_VOID_<STATUS>; a bulk, upload or reporting-batch void skips it and carries on.
+  const voidBody = (opts: { reason?: string }, extra: Record<string, unknown> = {}) => ({ ...extra, ...(opts.reason !== undefined ? { reason: opts.reason } : {}) });
+  type VoidOpts = { reason?: string; entity?: string; pretty?: boolean };
+
+  program
+    .command('void-invoice <id>')
+    .description('Void one invoice that has not been transmitted (VOIDED: never sent, its number free again, record kept). A transmitted one is refused 409 CANNOT_VOID_<STATUS>; voiding twice answers already_voided')
+    .option('--reason <text>', 'Free-text reason, up to 1000 characters')
+    .option('--entity <id>', 'Entity ID (required for account-scoped keys)')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (id: string, opts: VoidOpts) => {
+      const result = await api('POST', `/invoices/${encodeURIComponent(id)}/void`, voidBody(opts), opts.entity ? { 'x-entity-id': opts.entity } : undefined);
+      print(result, !!opts.pretty);
+    });
+
+  program
+    .command('void-invoices <ids...>')
+    .description('Void many invoices that have not been transmitted (1 to 500 ids). A transmitted one is skipped with CANNOT_VOID_<STATUS> and never stops the others')
+    .option('--reason <text>', 'Free-text reason, up to 1000 characters')
+    .option('--entity <id>', 'Entity ID (required for account-scoped keys)')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (ids: string[], opts: VoidOpts) => {
+      const result = await api('POST', '/invoices/void', voidBody(opts, { ids }), opts.entity ? { 'x-entity-id': opts.entity } : undefined);
+      print(result, !!opts.pretty);
+    });
+
+  program
+    .command('void-bulk-upload <batchId>')
+    .description('Void every untransmitted invoice of a CSV upload (an upload still awaiting review is discarded first)')
+    .option('--reason <text>', 'Free-text reason, up to 1000 characters')
+    .option('--entity <id>', 'Entity ID (required for account-scoped keys)')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (batchId: string, opts: VoidOpts) => {
+      const result = await api('POST', `/send/bulk/${encodeURIComponent(batchId)}/void`, voidBody(opts), opts.entity ? { 'x-entity-id': opts.entity } : undefined);
+      print(result, !!opts.pretty);
+    });
+
+  program
+    .command('void-reporting-batch <id>')
+    .description('Void every invoice waiting in a reporting batch (e-reporting). A confirmed or submitted batch refuses each invoice (BATCH_LOCKED / BATCH_ALREADY_SUBMITTED)')
+    .option('--reason <text>', 'Free-text reason, up to 1000 characters')
+    .option('--entity <id>', 'Entity ID (required for account-scoped keys)')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (id: string, opts: VoidOpts) => {
+      const result = await api('POST', `/reporting-batches/${encodeURIComponent(id)}/void`, voidBody(opts), opts.entity ? { 'x-entity-id': opts.entity } : undefined);
+      print(result, !!opts.pretty);
+    });
+
   // ── clearvo business-status <id> ─────────────────────────────────────────────
   // Records a customer-lifecycle ("business") status decision on a received
   // (inbound) invoice — approve, partially approve, dispute, suspend, refuse, or
@@ -550,8 +600,8 @@ export function createProgram(): Command {
   invoices
     .command('list')
     .description('List invoices with their status, stage, reason, issues and customerResponse. Filter by status (one of ten), reason (the specific cause) and the buyer\'s decision')
-    .option('--status <status>', 'RECEIVED | PENDING | WAITING_FOR_YOU | WAITING_FOR_PLATFORM | ACCUMULATED | COMPLETED | REJECTED | CANCELLED | SKIPPED | NOT_APPLICABLE')
-    .option('--reason <reason>', 'A reason code, for example NEEDS_INFO, UNROUTABLE, SETUP_NEEDED, SKIP_RULE (rule exclusion, status SKIPPED), NO_OBLIGATION (nothing required, status NOT_APPLICABLE), MERCHANT_VOIDED, REGISTERED_WITH_ERRORS (the old stored names such as EXCLUDED, which matches both, are also accepted)')
+    .option('--status <status>', 'RECEIVED | PENDING | WAITING_FOR_YOU | WAITING_FOR_PLATFORM | ACCUMULATED | COMPLETED | REJECTED | CANCELLED | SKIPPED | NOT_APPLICABLE (a voided invoice is SKIPPED with reason MERCHANT_VOIDED)')
+    .option('--reason <reason>', 'A reason code, for example NEEDS_INFO, UNROUTABLE, SETUP_NEEDED, SKIP_RULE (rule exclusion, status SKIPPED), NO_OBLIGATION (nothing required, status NOT_APPLICABLE), MERCHANT_DISCARDED, MERCHANT_VOIDED (a voided invoice), REGISTERED_WITH_ERRORS (the old stored names such as EXCLUDED, which matches both, are also accepted)')
     .option('--customer-response <value>', 'The buyer\'s decision: in_review | approved | partially_approved | disputed | refused (a regime\'s own native code is also accepted)')
     .option('--country <code>', 'ISO 3166-1 alpha-2 country code')
     .option('--limit <n>', 'Results per page (default 25, max 100)')
@@ -640,6 +690,20 @@ export function createProgram(): Command {
       const target = opts.out ?? (serverName ? basename(serverName) : `attachment-${index}`);
       writeFileSync(target, Buffer.from(await res.arrayBuffer()));
       console.log(`Saved ${target}`);
+    });
+
+  // MCP twin: none. The PDF is binary; the MCP get_invoice tool reports `rendition` and `pdfUrl`.
+  invoices
+    .command('download-pdf <id>')
+    .description('Download the PDF of a document (GET /v1/documents/{id}?format=pdf). For any received (inbound) document in any country: the authority PDF, the archived original PDF, the NFS-e DANFSe, else a Clearvo-generated readable copy of the received electronic invoice (the XML is the legal record). 422 PDF_NOT_RENDERABLE only when the record has no stored data. Writes to --out, or <id>.pdf in the current directory')
+    .option('--out <path>', 'Where to write the PDF (default: <id>.pdf in the current directory)')
+    .option('--entity <id>', 'Entity id (account-scoped keys only)')
+    .action(async (id: string, opts: { out?: string; entity?: string }) => {
+      const res = await apiFile(`/documents/${encodeURIComponent(id)}?format=pdf`, opts.entity ? { 'x-entity-id': opts.entity } : undefined);
+      const target = opts.out ?? `${basename(id)}.pdf`;
+      writeFileSync(target, Buffer.from(await res.arrayBuffer()));
+      const rendition = res.headers.get('x-clearvo-rendition');
+      console.log(`Saved ${target}${rendition === 'generated' ? ' (a readable copy generated by Clearvo; the XML is the legal record)' : ''}`);
     });
 
   // ── clearvo calculate <file> ─────────────────────────────────────────────────
@@ -1437,18 +1501,94 @@ export function createProgram(): Command {
       print(await api('DELETE', `/test-cases/${encodeURIComponent(caseId)}`), !!opts.pretty);
     });
 
+  // ── clearvo tax-number-lookups ───────────────────────────────────────────────
+  program
+    .command('tax-number-lookups')
+    .description('List stored tax number checks with the registered name, address and the authority reference number (read-only; does not contact the authority)')
+    .option('--country <code>', 'Only checks for this ISO 3166-1 alpha-2 country code')
+    .option('--valid <true|false>', 'Only valid (true) or invalid (false) numbers')
+    .option('--from <date>', 'Only checks on or after this date (YYYY-MM-DD)')
+    .option('--to <date>', 'Only checks on or before this date (YYYY-MM-DD)')
+    .option('--page <n>', 'Page number (default 1)')
+    .option('--limit <n>', 'Rows per page, 1 to 100 (default 50)')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (opts: { country?: string; valid?: string; from?: string; to?: string; page?: string; limit?: string; pretty?: boolean }) => {
+      const qs = new URLSearchParams();
+      if (opts.country) qs.set('countryCode', opts.country);
+      if (opts.valid) qs.set('valid', opts.valid);
+      if (opts.from) qs.set('from', opts.from);
+      if (opts.to) qs.set('to', opts.to);
+      if (opts.page) qs.set('page', opts.page);
+      if (opts.limit) qs.set('limit', opts.limit);
+      const q = qs.toString();
+      const result = await api('GET', `/tax-numbers/lookups${q ? `?${q}` : ''}`);
+      print(result, !!opts.pretty);
+    });
+
+  // ── clearvo tax-number-history ───────────────────────────────────────────────
+  program
+    .command('tax-number-history')
+    .description('For up to 500 tax numbers, the stored authority check that applies on a date, with its reference number (read-only; does not contact the authority). Numbers come from --number (repeatable) or a --file: JSON array of {taxNumber, countryCode?, registryType?}.')
+    .option('--number <taxNumber>', 'A tax number to look up (repeat for several; include the country prefix)', (v: string, prev: string[] = []) => [...prev, v])
+    .option('--file <path>', 'JSON file: array of {taxNumber, countryCode?, registryType?}')
+    .option('--as-of <date>', 'Date (YYYY-MM-DD) or ISO timestamp the answer is for; now when omitted')
+    .option('--include-checks', 'Also return every stored check, oldest first')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (opts: { number?: string[]; file?: string; asOf?: string; includeChecks?: boolean; pretty?: boolean }) => {
+      const fromFile = opts.file ? (JSON.parse(readFileSync(opts.file, 'utf8')) as unknown[]) : [];
+      const items = [...fromFile, ...(opts.number ?? []).map(taxNumber => ({ taxNumber }))];
+      if (items.length === 0) throw new Error('Give at least one tax number with --number or --file');
+      const result = await api('POST', '/tax-numbers/check-history', {
+        items,
+        ...(opts.asOf ? { asOf: opts.asOf } : {}),
+        ...(opts.includeChecks ? { includeChecks: true } : {}),
+      });
+      print(result, !!opts.pretty);
+    });
+
   // ── clearvo validate-tin-batch ───────────────────────────────────────────────
   program
     .command('validate-tin-batch <file>')
-    .description('Validate up to 20 tax numbers from a JSON file (array of {countryCode, taxNumber, companyName?}), or a CSV with a country, tax number and optional company name column')
+    .description('Validate 1 to 1,000 tax numbers from a JSON file (array of {countryCode, taxNumber, companyName?}), or a CSV with a country, tax number and optional company name column. Up to 20 are answered at once; more run as a background job that this command waits for, printing progress on stderr. --format-only checks the number format only. Daily limit 10,000 numbers.')
+    .option('--format-only', 'Check the number format only; no live authority lookup')
+    .option('--no-wait', 'For more than 20 numbers, print the accepted job (jobId) and return without waiting; read it with `clearvo validate-tin-batch-job <jobId>`')
+    .option('--interval <seconds>', 'Seconds between progress checks of a background job (default 3)')
     .option('--pretty', 'Pretty-print JSON output')
-    .action(async (file: string, opts: { pretty?: boolean }) => {
+    .action(async (file: string, opts: { pretty?: boolean; formatOnly?: boolean; wait?: boolean; interval?: string }) => {
       const raw = readFileSync(file, 'utf8');
       const items = file.toLowerCase().endsWith('.csv') ? parseTaxNumberCsv(raw) : (JSON.parse(raw) as unknown[]);
-      const result = await api('POST', '/tax-numbers/validate-batch', { items });
+      const intervalSec = opts.interval === undefined ? 3 : Number(opts.interval);
+      if (!Number.isFinite(intervalSec) || intervalSec <= 0) {
+        console.error('Error: --interval must be a positive number of seconds');
+        process.exit(1);
+      }
+      let result = await api('POST', '/tax-numbers/validate-batch', { items, ...(opts.formatOnly ? { formatOnly: true } : {}) }) as Record<string, unknown>;
+      if (typeof result.jobId === 'string' && opts.wait !== false) {
+        const jobId = result.jobId;
+        for (;;) {
+          result = await api('GET', `/tax-numbers/validate-batch/${encodeURIComponent(jobId)}`) as Record<string, unknown>;
+          console.error(`Job ${jobId}: ${result.status}, ${result.completed} of ${result.total} checked (${result.passed} passed, ${result.failed} failed)`);
+          if (result.status === 'completed') break;
+          if (result.status === 'failed') {
+            console.error(`Error: job ${jobId} failed${typeof result.error === 'string' ? `: ${result.error}` : ''}`);
+            print(result, !!opts.pretty);
+            process.exit(1);
+          }
+          await new Promise(resolve => setTimeout(resolve, intervalSec * 1000));
+        }
+      }
       print(result, !!opts.pretty);
     });
-  
+
+  // ── clearvo validate-tin-batch-job ───────────────────────────────────────────
+  program
+    .command('validate-tin-batch-job <jobId>')
+    .description('Read a background tax number batch job (status pending, processing, completed or failed; total, completed, passed, failed and the results so far)')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (jobId: string, opts: { pretty?: boolean }) => {
+      print(await api('GET', `/tax-numbers/validate-batch/${encodeURIComponent(jobId)}`), !!opts.pretty);
+    });
+
   // ── clearvo registrations ───────────────────────────────────────────────────
   const registrations = program.command('registrations').description('Manage tax registrations');
   
@@ -1579,6 +1719,30 @@ export function createProgram(): Command {
     .option('--pretty', 'Pretty-print JSON output')
     .action(async (opts: { entity?: string; pretty?: boolean }) => {
       const result = await api('POST', '/fr/inbound/poll', {}, opts.entity ? { 'x-entity-id': opts.entity } : undefined);
+      print(result, !!opts.pretty);
+    });
+
+  // ── clearvo ae appointment ───────────────────────────────────────────────────
+  // UAE e-invoicing provider appointment (GET/POST /v1/ae/provider-appointment). The customer appoints
+  // Taxually's accredited provider in their own EmaraTax account; `request` tells Clearvo they have.
+  const ae = program.command('ae').description('UAE e-invoicing provider appointment');
+  const aeAppointment = ae
+    .command('appointment')
+    .description('Read the entity\'s UAE e-invoicing provider appointment status and the steps to complete it')
+    .option('--entity <entityId>', 'Entity to read. Required for account-scoped keys; omit for entity-scoped keys.')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (opts: { entity?: string; pretty?: boolean }) => {
+      const result = await api('GET', '/ae/provider-appointment', undefined, opts.entity ? { 'x-entity-id': opts.entity } : undefined);
+      print(result, !!opts.pretty);
+    });
+
+  aeAppointment
+    .command('request')
+    .description('Tell Clearvo the customer has appointed the provider in EmaraTax (status moves to pending, then is confirmed automatically)')
+    .option('--entity <entityId>', 'Entity to act on. Required for account-scoped keys; omit for entity-scoped keys.')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (opts: { entity?: string; pretty?: boolean }) => {
+      const result = await api('POST', '/ae/provider-appointment/request', {}, opts.entity ? { 'x-entity-id': opts.entity } : undefined);
       print(result, !!opts.pretty);
     });
 

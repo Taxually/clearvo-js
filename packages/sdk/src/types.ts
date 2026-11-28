@@ -964,7 +964,9 @@ export interface ReceivedInvoiceFields {
   /**
    * How GET /v1/documents/{id}?format=pdf answers: `original` (the archived
    * PDF), `generated` (a labelled readable copy rendered from the structured
-   * data, not an invoice in its own right) or `none` (it would answer 422).
+   * data, not an invoice in its own right; available for every received
+   * document in any country) or `none` (it would answer 422 PDF_NOT_RENDERABLE,
+   * only when the record has no stored data object).
    */
   rendition?: 'original' | 'generated' | 'none' | null;
   /**
@@ -1014,6 +1016,19 @@ export interface DownloadedInvoiceAttachment {
 }
 
 /**
+ * A document's PDF from `downloadDocumentPdf`. For a received (inbound) document in any country this is the authority PDF,
+ * the archived original PDF, the NFS-e DANFSe, or else a Clearvo-generated readable copy labelled as such: the XML stays the
+ * legal record. `source` is the `X-Taxually-Pdf-Source` header (`rendered` for the readable copy), `rendition` the
+ * `x-clearvo-rendition` header (`generated` for the readable copy, `original` for an archived PDF); null when the header is absent.
+ */
+export interface DownloadedDocumentPdf {
+  data: Buffer;
+  mimeType: string;
+  source: string | null;
+  rendition: string | null;
+}
+
+/**
  * One supporting document (EN 16931 BG-24) in `SubmitInvoiceInput.attachments`. Send either the file (`contentBase64`
  * with `fileName` and `mimeType`) or a link (`externalUrl`, http or https). The file is stored outside the invoice and is
  * NEVER embedded in the e-invoice XML or PDF; it reaches the customer as a download on the hosted invoice page.
@@ -1051,6 +1066,11 @@ export interface InvoiceRecordTimestamps {
   submittedAt: string | null;
   /** The instant the platform first ingested the document, stamped once and never changed (rule windows are judged against it). Null on a record stored before this field existed. */
   ingestedAt: string | null;
+  /**
+   * True exactly when `voidInvoice` would void this invoice now (never transmitted, not already voided, reporting batch not
+   * confirmed or submitted). Decide whether to offer a void from this, never from `status`. Absent on a server older than this field.
+   */
+  canVoid?: boolean;
   /** On `GET /v1/invoices/{id}` only: what can be done to put this invoice right. See {@link InvoiceResolution}. */
   resolution?: InvoiceResolution;
 }
@@ -1936,17 +1956,53 @@ export interface TaxCalculateResponse {
   }>;
 }
 
+/** What the tax authority returned for a check. Fields the authority does not provide are absent. */
+export interface TaxNumberAuthorityResult {
+  /** Whether the authority was contacted for this answer. */
+  checked: boolean;
+  valid?: boolean;
+  /** Registered name the authority holds for the number. */
+  name?: string;
+  /** Registered address the authority holds for the number. */
+  address?: string;
+  status?: string;
+  entityType?: string;
+  /** The authority's own reference number for the check (the proof of the consultation). */
+  requestId?: string;
+  /** The date the authority gives for the check (ISO 8601), or null when it gives none. */
+  requestDate?: string | null;
+  /** When the authority was consulted (ISO 8601). */
+  checkedAt?: string;
+  /** Authority detail keyed by source (for example `anaf`, `mfcr`, `fs` for Slovakia, `aade`); its shape varies by country, so it is left open. Slovak register data (`extra.fs`) carries a required CC BY 4.0 `attribution` string to show wherever that data is displayed. */
+  extra?: Record<string, unknown>;
+  error?: string;
+  [key: string]: unknown;
+}
+
 export interface TaxNumberValidateResponse {
   valid: boolean;
-  country: string;
+  /** ISO 3166-1 alpha-2 country code the number was checked under. */
+  countryCode?: string;
+  /** Deprecated alias seen on older responses; use `countryCode`. */
+  country?: string;
   taxNumber: string;
+  /** The number in its normalised spelling. */
+  normalized?: string;
+  registryType?: string;
+  /** Format check result. */
+  format?: { valid: boolean; normalized?: string; error?: string };
+  /** Shortcut for `format.valid`. */
+  formatValid?: boolean;
   name?: string;
   address?: string;
-  status: 'VALID' | 'INVALID' | 'UNVERIFIED';
+  status?: 'VALID' | 'INVALID' | 'UNVERIFIED';
   /** Present only when `companyName` was sent and the number's format is valid. A warning only: it never changes `valid`. */
   nameMatch?: NameMatch;
-  /** Authority detail. `extra` is keyed by source (for example `anaf`, `mfcr`, `fs` for Slovakia, `aade`) and its shape varies by country, so it is left open. Slovak register data (`extra.fs`) carries a required CC BY 4.0 `attribution` string to show wherever that data is displayed. */
-  authority?: { checked?: boolean; valid?: boolean; name?: string; extra?: Record<string, unknown>; [key: string]: unknown };
+  /** Authority detail, including the reference number (`requestId`) and its date (`requestDate`). */
+  authority?: TaxNumberAuthorityResult;
+  /** Whether the answer came from a recent stored check. */
+  cached?: boolean;
+  checkedAt?: string;
   [key: string]: unknown;
 }
 
@@ -2445,6 +2501,50 @@ export interface TaxNumberBatchItem {
   taxNumber: string;
   /** Optional expected company name; adds `nameMatch` to that item's result. Max 300 characters. */
   companyName?: string;
+}
+
+/** Options for `validateTaxNumbersBatch`. */
+export interface ValidateTaxNumbersBatchOptions {
+  /** Check the number format only (no live authority lookup). */
+  formatOnly?: boolean;
+}
+
+/**
+ * The 202 answer to a batch of 21 to 1,000 tax numbers: the batch runs in the background. Read the progress and results
+ * with `getTaxNumberBatchJob(jobId)`, or use `validateTaxNumbersBatchAndWait`.
+ */
+export interface TaxNumberBatchJobAccepted {
+  jobId: string;
+  total: number;
+  status: 'pending';
+}
+
+export type TaxNumberBatchJobStatus = 'pending' | 'processing' | 'completed' | 'failed';
+
+/** One background batch validation job (`GET /v1/tax-numbers/validate-batch/{jobId}`). `results` fills in as items complete. */
+export interface TaxNumberBatchJob {
+  jobId: string;
+  status: TaxNumberBatchJobStatus;
+  total: number;
+  completed: number;
+  passed: number;
+  failed: number;
+  results: TaxNumberBatchResult['results'];
+  sandbox?: boolean;
+  createdAt?: string;
+  completedAt?: string | null;
+  /** Present when `status` is `failed`: why the job stopped. */
+  error?: string;
+}
+
+/** Options for `validateTaxNumbersBatchAndWait`. */
+export interface ValidateTaxNumbersBatchWaitOptions extends ValidateTaxNumbersBatchOptions {
+  /** Milliseconds between polls of a background job (default 3000). */
+  pollIntervalMs?: number;
+  /** Give up waiting after this many milliseconds (default 600000). The job keeps running; poll it later with its jobId. */
+  timeoutMs?: number;
+  /** Called after every poll of a background job. */
+  onProgress?: (job: TaxNumberBatchJob) => void;
 }
 
 export interface TaxNumberBatchResult {
@@ -3148,6 +3248,72 @@ export interface RerunInvoicePreview {
   ok: true;
   wouldSubmit: { operation: 'rerun'; invoiceId: string };
   currentClearanceStatus: string;
+}
+
+/** Optional free-text reason (up to 1000 characters), stored with who voided the invoice and when. */
+export interface VoidInvoiceInput {
+  reason?: string;
+}
+
+export interface VoidInvoicesInput {
+  /** 1 to 500 invoice ids. */
+  ids: string[];
+  reason?: string;
+}
+
+/** The stored status a void writes. A voided invoice reads as `status: 'SKIPPED'`, `reason: 'MERCHANT_VOIDED'` on the invoice status model; the old DISCARDED reads as VOIDED. */
+export type VoidedStatus = 'VOIDED';
+
+/** POST /v1/invoices/{id}/void's 200. Voiding twice answers the same shape with `result: 'already_voided'`. */
+export interface VoidInvoiceResponse {
+  ok: true;
+  id: string;
+  result: 'voided' | 'already_voided';
+  status: VoidedStatus;
+  voidedAt: string | null;
+  voidedBy: string | null;
+  voidReason: string | null;
+}
+
+/** An invoice that was voided (or already was) in a bulk, upload-batch or reporting-batch void. */
+export interface VoidItemVoided {
+  id: string;
+  result: 'voided' | 'already_voided';
+  status: VoidedStatus;
+  voidedAt: string | null;
+  voidedBy: string | null;
+  voidReason: string | null;
+}
+
+/**
+ * An invoice that could not be voided; it never stops the others. `code` is CANNOT_VOID_<STATUS> (already transmitted, for
+ * example CANNOT_VOID_COMPLETED), BATCH_LOCKED or BATCH_ALREADY_SUBMITTED (its reporting batch is confirmed or submitted),
+ * or NOT_FOUND. `status` is the invoice's current stored status when known.
+ */
+export interface VoidItemSkipped {
+  id: string;
+  result: 'skipped';
+  code: string;
+  reason: string;
+  status?: string;
+}
+
+export type VoidItem = VoidItemVoided | VoidItemSkipped;
+
+/** POST /v1/invoices/void's 200: always 200, with one item per id. */
+export interface VoidInvoicesResponse {
+  ok: true;
+  voided: number;
+  alreadyVoided: number;
+  skipped: number;
+  items: VoidItem[];
+}
+
+/** POST /v1/send/bulk/{batchId}/void's and POST /v1/reporting-batches/{id}/void's 200. */
+export interface VoidBatchResponse extends VoidInvoicesResponse {
+  batchId: string;
+  /** Upload batches only: invoices of a batch still awaiting review that were discarded first (same as discarding the upload). */
+  discardedInvoices?: number;
 }
 
 export interface SiiAuthorityView {
@@ -3926,6 +4092,24 @@ export interface FrPlatformConnectLinkResponse {
   ok: boolean;
   /** Forward this to the customer. Single use and short-lived. */
   connectUrl: string;
+}
+
+/** Where the entity's appointment of Taxually's accredited UAE e-invoicing provider stands. The customer appoints the
+ *  provider in their own EmaraTax account; `pending` means they said they did and it is not yet confirmed. */
+export type AeProviderAppointmentStatus = 'not_appointed' | 'pending' | 'appointed' | 'revoked' | 'failed';
+
+export interface AeProviderAppointment {
+  status: AeProviderAppointmentStatus;
+  /** Always "Taxually". */
+  providerName: string;
+  /** Step-by-step instructions for the customer, in order, for the current status. */
+  instructions: string[];
+  /** ISO timestamp the customer said they had appointed the provider. Absent before that. */
+  requestedAt?: string;
+  /** ISO timestamp the appointment was confirmed. Absent until `appointed`. */
+  appointedAt?: string;
+  /** Present only when it helps, for example why an appointment `failed` or was `revoked`. */
+  reason?: string;
 }
 
 export interface FrCredentialsResponse {
@@ -6237,4 +6421,104 @@ export interface TestCaseCatalogue {
   };
   limits: { titleMax: number; textMax: number; stepsMax: number; casesMax: number; casesUsed: number };
   disclaimer?: string;
+}
+
+/** Query for listing tax number checks (GET /v1/tax-numbers/lookups). */
+export interface ListTaxNumberLookupsParams {
+  countryCode?: string;
+  valid?: boolean;
+  /** YYYY-MM-DD, checks on or after this date. */
+  from?: string;
+  /** YYYY-MM-DD, checks on or before this date. */
+  to?: string;
+  /** 1-based page, default 1. */
+  page?: number;
+  /** Rows per page, 1 to 100, default 50. */
+  limit?: number;
+}
+
+/** One stored tax number check, including the authority's reference number. */
+export interface TaxNumberLookup {
+  id: string;
+  countryCode: string;
+  taxNumber: string;
+  rawTaxNumber: string;
+  registryType: string;
+  formatValid: boolean;
+  formatError: string | null;
+  authorityChecked: boolean;
+  authorityValid: boolean | null;
+  authorityName: string | null;
+  authorityAddress: string | null;
+  /** The authority's reference number for the check. */
+  authorityRequestId: string | null;
+  /** The date the authority gives for the check (ISO 8601). */
+  authorityRequestDate: string | null;
+  authorityStatus: string | null;
+  checkedAt: string;
+  authorityCheckedAt: string | null;
+  entityId: string | null;
+}
+
+export interface ListTaxNumberLookupsResponse {
+  lookups: TaxNumberLookup[];
+  pagination: { total: number; page: number; limit: number; pages: number; hasNext: boolean; hasPrev: boolean };
+  /** Last 30 days. */
+  stats: { total30d: number; valid30d: number; validRate: number; countriesCovered: number };
+}
+
+export interface TaxNumberCheckHistoryItem {
+  taxNumber: string;
+  /** Derived from the number's prefix when omitted. */
+  countryCode?: string;
+  /** Restrict to one registry type (for example `vat`); all types when omitted. */
+  registryType?: string;
+}
+
+export interface TaxNumberCheckHistoryRequest {
+  /** Up to 500 numbers. */
+  items: TaxNumberCheckHistoryItem[];
+  /** YYYY-MM-DD or an ISO timestamp the answer is for; now when omitted. */
+  asOf?: string;
+  /** Also return every stored check, oldest first. */
+  includeChecks?: boolean;
+}
+
+/** One stored authority check. */
+export interface TaxNumberStoredCheck {
+  checkedAt: string;
+  valid: boolean;
+  /** The authority's reference number (the proof), or null when it issued none. */
+  checkReference: string | null;
+  registryType: string;
+  source: string;
+  /** Registered name the authority returned, when stored. */
+  name?: string | null;
+  address?: string | null;
+  status?: string | null;
+  /** The date the authority gives for the check. */
+  requestDate?: string | null;
+}
+
+export interface TaxNumberApplicableCheck extends TaxNumberStoredCheck {
+  /** Days between the check and `asOf` (negative = before it). */
+  daysFromAsOf: number;
+}
+
+export interface TaxNumberCheckHistoryResult {
+  index: number;
+  countryCode: string;
+  taxNumber: string;
+  /** The check that applies on `asOf`, or null when none lies within the window. */
+  applicable: TaxNumberApplicableCheck | null;
+  /** Every stored check, oldest first. Present only when requested. */
+  checks?: TaxNumberStoredCheck[];
+  error?: string;
+}
+
+export interface TaxNumberCheckHistoryResponse {
+  asOf: string;
+  applicableWindowDays: number;
+  total: number;
+  results: TaxNumberCheckHistoryResult[];
 }

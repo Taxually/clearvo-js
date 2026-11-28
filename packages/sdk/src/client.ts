@@ -23,7 +23,13 @@ import type {
   FixInvoiceInput,
   FixInvoiceResponse,
   FixInvoiceDryRunResponse,
+  VoidInvoiceInput,
+  VoidInvoicesInput,
+  VoidInvoiceResponse,
+  VoidInvoicesResponse,
+  VoidBatchResponse,
   DownloadedInvoiceAttachment,
+  DownloadedDocumentPdf,
   AddressErasureResult,
   ImportSettlementInput,
   ImportSettlementResult,
@@ -32,9 +38,17 @@ import type {
   ImportSettlementVariance,
   TaxCalculateResponse,
   TaxNumberValidateResponse,
+  ListTaxNumberLookupsParams,
+  ListTaxNumberLookupsResponse,
+  TaxNumberCheckHistoryRequest,
+  TaxNumberCheckHistoryResponse,
   ValidateTaxNumberOptions,
   TaxNumberBatchItem,
   TaxNumberBatchResult,
+  TaxNumberBatchJobAccepted,
+  TaxNumberBatchJob,
+  ValidateTaxNumbersBatchOptions,
+  ValidateTaxNumbersBatchWaitOptions,
   CountryRequirements,
   CountryCoverageResponse,
   Product,
@@ -135,6 +149,7 @@ import type {
   FrCredentialsResponse,
   CreateFrPlatformConnectLinkInput,
   FrPlatformConnectLinkResponse,
+  AeProviderAppointment,
   SetItProfileInput,
   ItProfileResponse,
   UpdateBusinessStatusInput,
@@ -330,7 +345,7 @@ export class ClearvoClient {
    * A rejection is a stored status and answers 200 with `ok: false`. With `throwOnRejected` true (the default for this SDK major,
    * set on the client or per call) a REJECTED status, or WAITING_FOR_YOU with reason NEEDS_INFO or UNROUTABLE, throws a {@link ClearvoError} (status 422, `code`, `errors`,
    * and the whole body on `body`), as it did before the 200 flip. With false it returns the body. 4xx and 5xx always throw: 400
-   * malformed, 401/403 auth or plan, 409 edited resend, 429 rate limit, 503 INGEST_UNAVAILABLE (nothing stored: retry with the same body).
+   * malformed, 401/403 auth or plan, 409 edited resend, 429 rate limit, 503 INGEST_UNAVAILABLE or SERVICE_TEMPORARILY_UNAVAILABLE (nothing stored: retry with the same body after Retry-After). A temporary platform fault after the document is stored is 200 HELD_PLATFORM_FAULT (errorCode DEPENDENCY_UNAVAILABLE), retried by Clearvo: do not resend.
    */
   async submitInvoice(input: SubmitInvoiceInput, idempotencyKey?: string, options: SubmitInvoiceOptions = {}): Promise<SendResult> {
     const headers: Record<string, string> = {};
@@ -393,6 +408,24 @@ export class ClearvoClient {
    */
   listInvoiceAttachments(id: string): Promise<ListInvoiceAttachmentsResponse> {
     return this.request('GET', `/invoices/${encodeURIComponent(id)}/attachments`);
+  }
+
+  /**
+   * GET /documents/{id}?format=pdf: the PDF of a document. For EVERY received (inbound) document in any country this is served in
+   * this order: the authority PDF, the archived original PDF, the NFS-e DANFSe, else a Clearvo-generated readable copy (labelled as a
+   * readable copy of the received electronic invoice; the XML is the legal record; headers `X-Taxually-Pdf-Source: rendered`,
+   * `x-clearvo-rendition: generated`). For an issued invoice it is the archived or generated invoice PDF. 422 PDF_NOT_RENDERABLE only
+   * when the record has no stored data object (check `rendition` on the list/get response); 404 when the id is unknown.
+   * Errors surface as ClearvoError.
+   */
+  async downloadDocumentPdf(id: string, entityId?: string): Promise<DownloadedDocumentPdf> {
+    const response = await this.requestFile(`/documents/${encodeURIComponent(id)}?format=pdf`, entityHeaders(entityId));
+    return {
+      data: Buffer.from(await response.arrayBuffer()),
+      mimeType: (response.headers.get('content-type') ?? 'application/pdf').split(';')[0].trim(),
+      source: response.headers.get('x-taxually-pdf-source'),
+      rendition: response.headers.get('x-clearvo-rendition'),
+    };
   }
 
   /**
@@ -503,6 +536,24 @@ export class ClearvoClient {
 
   validateTaxNumber(countryCode: string, taxNumber: string, options?: ValidateTaxNumberOptions): Promise<TaxNumberValidateResponse> {
     return this.request('POST', '/tax-numbers/validate', { countryCode, taxNumber, ...(options?.companyName ? { companyName: options.companyName } : {}) });
+  }
+
+  /** List stored tax number checks, with the authority's name, address and reference number. */
+  listTaxNumberLookups(params: ListTaxNumberLookupsParams = {}): Promise<ListTaxNumberLookupsResponse> {
+    const qs = new URLSearchParams();
+    if (params.countryCode) qs.set('countryCode', params.countryCode);
+    if (params.valid !== undefined) qs.set('valid', String(params.valid));
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    if (params.page !== undefined) qs.set('page', String(params.page));
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return this.request('GET', `/tax-numbers/lookups${q ? `?${q}` : ''}`);
+  }
+
+  /** For up to 500 tax numbers: the stored authority check that applies on a date, with its reference number. Read-only; never contacts the authority. */
+  queryTaxNumberCheckHistory(request: TaxNumberCheckHistoryRequest): Promise<TaxNumberCheckHistoryResponse> {
+    return this.request('POST', '/tax-numbers/check-history', request);
   }
 
   // ── Entity Management ─────────────────────────────────────────────────────────
@@ -749,8 +800,40 @@ export class ClearvoClient {
 
   // ── Batch TIN Validation ──────────────────────────────────────────────────────
 
-  validateTaxNumbersBatch(items: TaxNumberBatchItem[]): Promise<TaxNumberBatchResult> {
-    return this.request('POST', '/tax-numbers/validate-batch', { items });
+  /**
+   * Validate 1 to 1,000 tax numbers. Up to 20 items are checked while you wait and answer with the full result (200).
+   * 21 to 1,000 items are accepted as a background job (202): the answer carries `jobId`, and you read progress and
+   * results with getTaxNumberBatchJob (or use validateTaxNumbersBatchAndWait). More than 1,000 is a 400; the daily
+   * quota (10,000 numbers per day) is a 429. Tell the two answers apart with `'jobId' in result`.
+   * `formatOnly: true` checks the number format only and never contacts an authority.
+   */
+  validateTaxNumbersBatch(items: TaxNumberBatchItem[], options: ValidateTaxNumbersBatchOptions = {}): Promise<TaxNumberBatchResult | TaxNumberBatchJobAccepted> {
+    return this.request('POST', '/tax-numbers/validate-batch', { items, ...(options.formatOnly !== undefined ? { formatOnly: options.formatOnly } : {}) });
+  }
+
+  /** One background batch validation job: `status` (pending, processing, completed, failed), `total`, `completed`, `passed`, `failed` and the `results` so far. 404 when the job is not yours. */
+  getTaxNumberBatchJob(jobId: string): Promise<TaxNumberBatchJob> {
+    return this.request('GET', `/tax-numbers/validate-batch/${encodeURIComponent(jobId)}`);
+  }
+
+  /**
+   * validateTaxNumbersBatch, then for a background job (21 to 1,000 items) poll getTaxNumberBatchJob until it is
+   * completed. Up to 20 items resolves with the immediate result. Throws when the job fails, or when `timeoutMs`
+   * passes first (the job keeps running; its id is in the error message).
+   */
+  async validateTaxNumbersBatchAndWait(items: TaxNumberBatchItem[], options: ValidateTaxNumbersBatchWaitOptions = {}): Promise<TaxNumberBatchResult | TaxNumberBatchJob> {
+    const accepted = await this.validateTaxNumbersBatch(items, options.formatOnly !== undefined ? { formatOnly: options.formatOnly } : {});
+    if (!('jobId' in accepted)) return accepted;
+    const interval = options.pollIntervalMs ?? 3000;
+    const deadline = Date.now() + (options.timeoutMs ?? 600_000);
+    for (;;) {
+      const job = await this.getTaxNumberBatchJob(accepted.jobId);
+      options.onProgress?.(job);
+      if (job.status === 'completed') return job;
+      if (job.status === 'failed') throw new Error(`Batch validation job ${job.jobId} failed after ${job.completed} of ${job.total} items${job.error ? `: ${job.error}` : ''}`);
+      if (Date.now() + interval > deadline) throw new Error(`Batch validation job ${job.jobId} was still ${job.status} (${job.completed} of ${job.total}) after the timeout; read it later with getTaxNumberBatchJob`);
+      await new Promise(resolve => setTimeout(resolve, interval));
+    }
   }
 
   // ── Tax Registrations ──────────────────────────────────────────────────────────
@@ -857,8 +940,10 @@ export class ClearvoClient {
   /**
    * Confirm a batch so it is submitted to AEAT now. Pass the batch's CURRENT
    * snapshotVersion — 409 BATCH_STALE if it changed since you read it (re-read and retry),
-   * 409 ALREADY_SUBMITTED if already in flight, 503 ENQUEUE_FAILED if confirmed but the
-   * hand-off failed (retried automatically on the next scheduler run).
+   * 409 ALREADY_SUBMITTED if already in flight, 422 SUBMISSION_REJECTED if the
+   * platform rejected it (the error is the reason; the batch is back in review, fix the data and
+   * confirm again), 503 ENQUEUE_FAILED if the hand-off failed (Spain SII retries automatically on
+   * the next scheduler run; other regimes go back to review, so confirm again).
    */
   confirmReportingBatch(id: string, input: ConfirmReportingBatchInput): Promise<ConfirmReportingBatchResponse> {
     return this.request('POST', `/reporting-batches/${encodeURIComponent(id)}/confirm`, input);
@@ -943,6 +1028,46 @@ export class ClearvoClient {
    */
   rerunInvoices(input: RerunInvoicesInput, entityId?: string): Promise<RerunInvoicesResult | RerunInvoicesPreview> {
     return this.request('POST', '/invoices/rerun', input, entityHeaders(entityId));
+  }
+
+  /**
+   * Void one invoice that has not been transmitted: it becomes VOIDED (terminal, never sent, its invoice number is free
+   * again; the record is kept, not deleted). Works for every source and for an invoice waiting in a reporting batch (it
+   * leaves the batch for good). Voiding twice answers the same shape with `result: 'already_voided'`. Sending the same
+   * invoice again afterwards is accepted and carries a PREVIOUSLY_VOIDED warning. Needs a write-scoped key. Throws a
+   * {@link ClearvoError}: 404 NOT_FOUND, 409 CANNOT_VOID_<STATUS> (already transmitted: pending, delivered, accepted, an
+   * authority rejection, cancelled) or BATCH_LOCKED / BATCH_ALREADY_SUBMITTED (its reporting batch is confirmed or submitted).
+   */
+  voidInvoice(id: string, input: VoidInvoiceInput = {}, entityId?: string): Promise<VoidInvoiceResponse> {
+    return this.request('POST', `/invoices/${encodeURIComponent(id)}/void`, input, entityHeaders(entityId));
+  }
+
+  /**
+   * Void many invoices that have not been transmitted (1 to 500 ids). Always resolves (HTTP 200) with a per-invoice
+   * `items` array: an invoice that was already transmitted is skipped with `code` CANNOT_VOID_<STATUS> and never stops
+   * the others. Throws a {@link ClearvoError} 400 for a missing, empty or oversized `ids`.
+   */
+  voidInvoices(input: VoidInvoicesInput, entityId?: string): Promise<VoidInvoicesResponse> {
+    return this.request('POST', '/invoices/void', input, entityHeaders(entityId));
+  }
+
+  /**
+   * Void every invoice of a CSV upload (bulk upload batch) that has not been transmitted. An upload still awaiting review
+   * is discarded first (same as discarding it); a confirmed upload has its not-yet-sent invoices voided and the sent ones
+   * skipped with their reason. Throws a {@link ClearvoError} 404 when no such batch exists for this entity.
+   */
+  voidBulkUpload(batchId: string, input: VoidInvoiceInput = {}, entityId?: string): Promise<VoidBatchResponse> {
+    return this.request('POST', `/send/bulk/${encodeURIComponent(batchId)}/void`, input, entityHeaders(entityId));
+  }
+
+  /**
+   * Void every invoice waiting in a reporting batch (e-reporting). Voiding takes an invoice out of its batch for good; a
+   * batch left with no invoices becomes 'voided'. A confirmed or submitted batch skips each invoice (BATCH_LOCKED /
+   * BATCH_ALREADY_SUBMITTED) and changes nothing. To move one invoice to the next batch instead, use
+   * excludeFromReportingBatch. Throws a {@link ClearvoError} 404 when no such batch exists for this entity.
+   */
+  voidReportingBatch(id: string, input: VoidInvoiceInput = {}, entityId?: string): Promise<VoidBatchResponse> {
+    return this.request('POST', `/reporting-batches/${encodeURIComponent(id)}/void`, input, entityHeaders(entityId));
   }
 
   /**
@@ -1219,6 +1344,21 @@ export class ClearvoClient {
   createFrPlatformConnectLink(input: CreateFrPlatformConnectLinkInput): Promise<FrPlatformConnectLinkResponse> {
     const { entityId, ...body } = input;
     return this.request('POST', '/fr/platform-connect-link', body, entityId ? { 'x-entity-id': entityId } : undefined);
+  }
+
+  // ── UAE e-invoicing provider appointment ──────────────────────────────────
+  // UAE e-invoices go through Taxually's accredited provider. The customer appoints it in their own EmaraTax
+  // account; these two calls read the appointment and tell Clearvo the customer has done it.
+
+  /** Reads the entity's provider appointment: status, instructions for the next step, timestamps. */
+  getAeProviderAppointment(entityId?: string): Promise<AeProviderAppointment> {
+    return this.request('GET', '/ae/provider-appointment', undefined, entityId ? { 'x-entity-id': entityId } : undefined);
+  }
+
+  /** Tells Clearvo the customer has appointed the provider in EmaraTax; moves `not_appointed` (or `failed` /
+   *  `revoked`) to `pending`. Clearvo then confirms it automatically: read getAeProviderAppointment() until `appointed`. */
+  requestAeProviderAppointment(entityId?: string): Promise<AeProviderAppointment> {
+    return this.request('POST', '/ae/provider-appointment/request', {}, entityId ? { 'x-entity-id': entityId } : undefined);
   }
 
   // ── Italy profile field (Regime Fiscale) ─────────────────────────────────
