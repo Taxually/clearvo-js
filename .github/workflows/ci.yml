@@ -62,6 +62,9 @@ jobs:
       - name: Send contract check (MCP submit_invoice returns the 200 body)
         run: npm run test:send-contract --workspace packages/mcp
 
+      - name: MCP confirm_reporting_batch_correction posts to the confirm-correction route
+        run: npm run test:reporting-batch-correction --workspace packages/mcp
+
       - name: MCP calculate_tax covers every field of the published calculate request
         env:
           CLEARVO_MARKETING_OPENAPI_PATH: ${{ github.workspace }}/clearvo-marketing/public/openapi.json
