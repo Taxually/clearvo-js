@@ -3219,7 +3219,7 @@ const BASE_TOOLS = [
       'batches (optionally filtered by status and entityId); pass id to fetch one batch\'s full detail, including ' +
       'every record it holds (invoice number, counterparty NIF, tipo, book, base/cuota, classification, ' +
       'warnings, reportBy, isLate, the AEAT outcome once submitted, and whether it was excluded from the batch). ' +
-      'Batches are listed oldest period first. Every response includes a vocabulary block with labels for every batch status and record state, plus a ' +
+      'Batches are listed newest period first, and every period from the obligation\'s effectiveFrom through the current one is listed, empty periods included (an empty period still has to be filed). Every response includes a vocabulary block with labels for every batch status and record state, plus a ' +
       'server-computed overdueLabel ("N Spanish business days overdue") wherever a deadline has passed — never ' +
       'reconstruct these from the raw status codes. A batch_review batch in status ready_for_review is waiting ' +
       'for a human confirm (POST /v1/reporting-batches/{id}/confirm with its snapshotVersion) — nothing is sent ' +

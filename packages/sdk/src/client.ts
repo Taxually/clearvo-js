@@ -922,7 +922,8 @@ export class ClearvoClient {
 
   /**
    * List the Spain SII reporting batches this key can see (es_sii submissionMode
-   * batch_auto/batch_review), oldest period first. `status: 'ready_for_review'` finds the
+   * batch_auto/batch_review), newest period first. Every period from the obligation's
+   * `effectiveFrom` through the current one is listed, empty periods included. `status: 'ready_for_review'` finds the
    * batches waiting for confirmReportingBatch().
    */
   listReportingBatches(params: ListReportingBatchesParams = {}): Promise<ListReportingBatchesResponse> {

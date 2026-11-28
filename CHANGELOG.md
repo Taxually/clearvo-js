@@ -41,7 +41,7 @@ Every send now refuses an invoice `issueDate` later than tomorrow in UTC with `I
 
 ## Unreleased — e-reporting batch fixes (publish after the backend reporting fixes PR is live)
 
-Reporting batches are listed oldest period first, empty periods outside the dates the obligation applies are no longer created or shown, and a batch's deadline always follows its own period (a décade is its end plus 10 days). Enabling an obligation with an `effectiveFrom` earlier than the date it starts applying is refused `400 EFFECTIVE_FROM_BEFORE_MANDATE`. The `deadlineBasis` field is gone from batch responses; it was never in the SDK types, so there is no type change. No runtime change in the SDK, CLI or MCP.
+Reporting batches are listed newest period first, every period from the obligation's `effectiveFrom` through the current one is listed even when it has no transactions (an empty period still has to be filed; only future periods stay hidden), and a batch's deadline always follows its own period (a décade is its end plus 10 days). Enabling an obligation with an `effectiveFrom` earlier than the date it starts applying is refused `400 EFFECTIVE_FROM_BEFORE_MANDATE`. The `deadlineBasis` field is gone from batch responses; it was never in the SDK types, so there is no type change. No runtime change in the SDK, CLI or MCP.
 
 - SDK: doc comments for `listReportingBatches` (order) and `updateReportingObligations` (new error code).
 - SDK: `ReportingBatch.deadlineNote: string | null` (why `reportBy` is null).
