@@ -6,6 +6,15 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 **2026-11-10 release: `@clearvo/sdk` 0.7.0, `@clearvo/mcp` 0.8.0, `@clearvo/cli` 0.7.0** (previous npm versions: 0.6.0, 0.7.0, 0.6.0). One combined minor release of the "Unreleased" blocks below (fix an invoice with one call, opt-in platform rules, retry with master data, country coverage list); all of their backend changes are live in production. **Type-level breaking change:** `seller` is removed from `TaxCalculateRequest` (SDK) and the `calculate_tax` input schema (MCP); send `supplier` instead.
 
+## Unreleased — one correction route for every country (publish after the backend PR is live)
+
+A correction follows one route in every country. An invoice waiting for information (NEEDS_INFO, French e-reporting included) is corrected by sending the corrected invoice with the same `invoiceNumber` or `correctsInvoiceId`: it is fixed in place, keeps its id and creates no new row. A rejected or unroutable invoice is replaced by a new invoice. An accepted, delivered or in-progress invoice cannot be corrected: send a credit note.
+
+- SDK: the `correctsInvoiceId` documentation states the route and no longer presents resend-with-same-number or the needs-info PATCH as France-only. No type change.
+- MCP: the `submit_invoice` `correctsInvoiceId`, `shipFrom` and UNROUTABLE wording say the same, matching the hosted connector.
+- CLI: no change.
+- npm release needs: patch bump `@clearvo/sdk` 0.15.1, `@clearvo/mcp` 0.16.1, `@clearvo/cli` 0.15.1; publish runs from CI after the backend release.
+
 ## Unreleased — platform faults are never a rejection (publish after the backend PR is live)
 
 A temporary platform problem (database unavailable, a missing permission during a release, a timeout) no longer rejects a document. Before the document is stored the answer is 503 `SERVICE_TEMPORARILY_UNAVAILABLE` (`retryable: true`, `Retry-After` 3 to 8 seconds): retry the same request. After it is stored the answer is 200 with reason `HELD_PLATFORM_FAULT` (errorCode `DEPENDENCY_UNAVAILABLE`), which Clearvo retries itself.
