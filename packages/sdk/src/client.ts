@@ -96,6 +96,8 @@ import type {
   SetCollectionResponse,
   UpdateRegistrationInput,
   UpdateRegistrationResponse,
+  GetTaxSettingsResponse,
+  UpdateTaxSettingsInput,
   TaxCalculationSummary,
   ListTaxCalculationsParams,
   ListCalculationRequestsParams,
@@ -718,6 +720,18 @@ export class ClearvoClient {
    */
   listCountryCoverage(): Promise<CountryCoverageResponse> {
     return this.request('GET', '/coverage');
+  }
+
+  // ── Tax settings ──────────────────────────────────────────────────────────────
+
+  /** GET /tax/settings: the account's tax settings, including `currencyConversion` (automatic | off | supplied-rate-required). */
+  getTaxSettings(): Promise<GetTaxSettingsResponse> {
+    return this.request('GET', '/tax/settings');
+  }
+
+  /** PATCH /tax/settings. `currencyConversion: null` restores the default (automatic); changing it needs an administrator. */
+  updateTaxSettings(input: UpdateTaxSettingsInput): Promise<GetTaxSettingsResponse> {
+    return this.request('PATCH', '/tax/settings', input);
   }
 
   // ── Webhooks ──────────────────────────────────────────────────────────────────

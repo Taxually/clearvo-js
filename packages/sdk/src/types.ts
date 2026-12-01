@@ -136,6 +136,61 @@ export interface PeppolCustomerUnreachableResponse {
   };
 }
 
+/** Where the rate on an invoice came from: `supplied` is the rate (or reporting totals) you sent; `clearvo` is a published rate Clearvo applied. */
+export type RateOrigin = 'supplied' | 'clearvo';
+
+/**
+ * How an invoice converts into the currency its tax is reported in. Read-only: derived from what Clearvo stored for the invoice and
+ * ignored if sent. Present on a send response (and its dryRun), GET /v1/invoices and /v1/invoices/{id}, bulk-upload rows and webhooks,
+ * and absent when no conversion applies. A rate you supplied always wins over one Clearvo would look up.
+ */
+export interface PublicConversion {
+  /** ISO 4217 currency the tax is reported in. */
+  taxReportingCurrency: string;
+  /** `taxReportingCurrency` units per one unit of the invoice currency. */
+  exchangeRate?: number;
+  rateOrigin?: RateOrigin;
+  /** The publisher of a rate Clearvo applied (for example a central bank). Absent when you supplied the rate. */
+  rateSource?: { code: string; name: string };
+  /** The date the applied rate was published for (YYYY-MM-DD). Only for a rate Clearvo applied. */
+  rateDate?: string;
+  /** The date the country's rule asked for, before any fall-back to the latest earlier published rate. Only for a rate Clearvo applied. */
+  requestedDate?: string;
+  /** The invoice totals in `taxReportingCurrency`. */
+  convertedAmounts?: { taxExclusiveAmount?: number; taxTotal?: number; total?: number };
+}
+
+/** A row of GET /v1/invoices, or GET /v1/invoices/{id}, as far as the conversion is concerned. Cast a row to this to read it. */
+export interface InvoiceConversionFields {
+  conversion?: PublicConversion;
+}
+
+/** Whether Clearvo applies a published exchange rate when an invoice needs a currency conversion and carries no rate. */
+export type CurrencyConversionMode = 'automatic' | 'off' | 'supplied-rate-required';
+
+/**
+ * Account tax settings, as far as this client models them. `currencyConversion` is 'automatic' by default: Clearvo applies a
+ * published rate for the invoice date when you supply none. 'off' never does; 'supplied-rate-required' stops an invoice that carries no
+ * rate. Other settings are returned as well; read them from the index signature.
+ */
+export interface TaxSettings {
+  currencyConversion: CurrencyConversionMode;
+  [setting: string]: unknown;
+}
+
+export interface GetTaxSettingsResponse {
+  ok: boolean;
+  settings: TaxSettings;
+  [k: string]: unknown;
+}
+
+export interface UpdateTaxSettingsInput {
+  /** `null` restores the default (automatic). Administrators only. */
+  currencyConversion?: CurrencyConversionMode | null;
+  /** Any other writable setting (see the API reference). */
+  [setting: string]: unknown;
+}
+
 /**
  * The body of POST /v1/send, which answers HTTP 200 for every document it stores. Branch on `status`, never on the HTTP
  * status or on `ok` alone: `ok` is false for a rejection or a document that needs action and true for a completed,
@@ -143,6 +198,8 @@ export interface PeppolCustomerUnreachableResponse {
  */
 export interface SendResult extends InvoiceStatusFields {
   referenceId: string;
+  /** How the invoice converts into its tax reporting currency (read-only); absent when no conversion applies. See {@link PublicConversion}. */
+  conversion?: PublicConversion;
   /**
    * Derived from the status: false for REJECTED and for WAITING_FOR_YOU with reason NEEDS_INFO, UNROUTABLE or SETUP_NEEDED, and for
    * WAITING_FOR_PLATFORM with reason HELD_PLATFORM_FAULT (or a dry run that would be one), true for everything else. A replay of the same
@@ -559,11 +616,15 @@ export interface SubmitInvoiceInput {
    * transaction whose jurisdiction reports in RON). Omit to let it resolve
    * automatically from the transaction's own tax jurisdiction; only set it to
    * override that. When the resolved reporting currency differs from
-   * `currency`, you should also supply `exchangeRate` or `taxReporting`
-   * below — without one the invoice is still sent with the warning
-   * `MISSING_EXCHANGE_RATE`, except where the authority needs the conversion
-   * (Hungary: `MISSING_EXCHANGE_RATE_REQUIRED`, stored NEEDS_INFO, stops it).
-   * Clearvo never fetches or computes an exchange rate itself.
+   * `currency`, you may also supply `exchangeRate` or `taxReporting`
+   * below; a rate you supply always wins. When you supply none, the server
+   * (never this SDK, which derives nothing locally) applies a published rate
+   * for the invoice date under the account's `currencyConversion` setting
+   * ('automatic' by default) and reports it in the read-only `conversion`
+   * block of the response. With the setting 'off' or 'supplied-rate-required'
+   * a missing rate sends the invoice with the warning `MISSING_EXCHANGE_RATE`,
+   * except where the authority needs the conversion (Hungary, Malaysia,
+   * Romania: `MISSING_EXCHANGE_RATE_REQUIRED`, stored NEEDS_INFO, stops it).
    */
   taxReportingCurrency?: string;
   /**
@@ -2057,6 +2118,11 @@ export interface CountryRequirements {
   notes?: string;
   /** What an invoice for this country must or should carry, from the invoice-content registry. */
   invoiceContent?: { requirements: InvoiceContentRequirement[]; total: number; truncated?: boolean };
+  /**
+   * The exchange-rate publishers a registration in this country may elect (`exchangeRateSource` on a registration), in priority order,
+   * and the one that applies when none is elected. Absent when none is on file.
+   */
+  currencyConversion?: { permittedSources: Array<{ code: string; name: string }>; defaultSource: { code: string; name: string } | null } | null;
 }
 
 /** Where a value is supplied: the invoice, the supplier's business profile, the customer's record (or the invoice's customer block), or nowhere because Clearvo derives it. */
@@ -2575,6 +2641,8 @@ export interface TaxRegistration {
   canCollectTax: boolean;
   /** Jurisdiction-specific secondary identifiers on file (e.g. France's SIRET, Germany's Steuernummer). */
   secondaryIdentifiers: RegistrationSecondaryIdentifier[];
+  /** The elected exchange-rate source code, or null when none is elected (the country's default source applies). */
+  exchangeRateSource: string | null;
 }
 
 export interface ListRegistrationsResponse {
@@ -2604,9 +2672,13 @@ export interface AddRegistrationInput {
   taxNumber?: string;
   iossNumber?: string;
   entityId?: string;
+  /** Exchange-rate source for this registration: one of `currencyConversion.permittedSources` from getRequirements for the country. Any other value is a 400 (EXCHANGE_RATE_SOURCE_NOT_PERMITTED). */
+  exchangeRateSource?: string;
 }
 
 export interface UpdateRegistrationInput {
+  /** Sets (a source code) or clears (`null`) the registration's exchange-rate source; must be one of the country's permitted sources, otherwise a 400. Omit to leave it unchanged. */
+  exchangeRateSource?: string | null;
   /** New registration/VAT number. Pass null or '' to clear it. Omit entirely to leave it unchanged. */
   taxNumber?: string | null;
   /**
@@ -2630,6 +2702,7 @@ export interface UpdateRegistrationInput {
 
 export interface UpdateRegistrationResponse {
   ok: boolean;
+  exchangeRateSource?: string | null;
   taxNumber?: string | null;
   secondaryIdentifiers?: RegistrationSecondaryIdentifier[];
 }
