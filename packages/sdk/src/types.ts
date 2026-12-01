@@ -3374,6 +3374,14 @@ export interface QueryRequestParams {
   from?: string;
   /** Inclusive upper bound on the dataset's canonical timestamp field (ISO date or datetime). */
   to?: string;
+  /**
+   * einvoicing_records only: the field from/to apply to. `submittedAt` (default, UTC instant),
+   * `transactionDate` (calendar date: the tax-point date, else the issue date, the same date e-reports use),
+   * `receivedAt` (UTC instant the transaction was first received) or `issueDate`. For a date field
+   * (`transactionDate`, `issueDate`) from/to are bare YYYY-MM-DD, compared as calendar dates, inclusive on
+   * both ends, with no timezone conversion. Use `transactionDate` to list the transactions of a reporting period.
+   */
+  dateField?: 'submittedAt' | 'transactionDate' | 'receivedAt' | 'issueDate';
   /** Opaque keyset cursor from a previous response's nextCursor. */
   cursor?: string;
 }
@@ -3417,7 +3425,13 @@ export interface QueryDatasetSchema {
   dataset: QueryDataset;
   timestampField: string;
   limits: { defaultPageSize: number; maxPageSize: number; maxSpanDays: number };
-  dateSemantics: { field: string; timezone: string; description: string };
+  dateSemantics: {
+    field: string;
+    timezone: string;
+    description: string;
+    /** Fields a request's `dateField` may select as the from/to range field; empty when the dataset takes none. */
+    dateFields: Array<{ field: string; type: 'date' | 'timestamp' }>;
+  };
   fields: QueryFieldDefinition[];
   defaultColumns: string[];
 }

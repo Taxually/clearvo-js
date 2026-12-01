@@ -6,6 +6,15 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 **2026-11-10 release: `@clearvo/sdk` 0.7.0, `@clearvo/mcp` 0.8.0, `@clearvo/cli` 0.7.0** (previous npm versions: 0.6.0, 0.7.0, 0.6.0). One combined minor release of the "Unreleased" blocks below (fix an invoice with one call, opt-in platform rules, retry with master data, country coverage list); all of their backend changes are live in production. **Type-level breaking change:** `seller` is removed from `TaxCalculateRequest` (SDK) and the `calculate_tax` input schema (MCP); send `supplier` instead.
 
+## Unreleased — query by transaction date (publish after the backend PR is live)
+
+`POST /v1/query` and `query_data` take an optional `dateField` choosing which field `from`/`to` apply to on `einvoicing_records`: `submittedAt` (default, UTC instant), `transactionDate` (calendar date: the tax-point date, else the issue date, the same date e-reports use), `receivedAt` (UTC instant first received) or `issueDate`. For `transactionDate` and `issueDate`, `from`/`to` are bare `YYYY-MM-DD`, compared as calendar dates, inclusive, with no timezone. Use `transactionDate` to list the transactions of a reporting period. `einvoicing_records` also exposes the fields `transactionDate`, `taxPointDate` and `receivedAt`, and `GET /v1/query/fields` `dateSemantics` gains `dateFields: [{ field, type }]`.
+
+- SDK: `QueryRequestParams.dateField`; `QueryDatasetSchema.dateSemantics.dateFields`.
+- MCP: `query_data` `dateField` input, forwarded to the API.
+- CLI: `clearvo query run --date-field <field>`.
+- npm release needs: minor bump `@clearvo/sdk` 0.16.0, `@clearvo/mcp` 0.17.0, `@clearvo/cli` 0.16.0 (this also carries the pending 0.15.1/0.16.1 patch block); publish runs from CI after the backend release.
+
 ## Unreleased — one correction route for every country (publish after the backend PR is live)
 
 A correction follows one route in every country. An invoice waiting for information (NEEDS_INFO, French e-reporting included) is corrected by sending the corrected invoice with the same `invoiceNumber` or `correctsInvoiceId`: it is fixed in place, keeps its id and creates no new row. A rejected or unroutable invoice is replaced by a new invoice. An accepted, delivered or in-progress invoice cannot be corrected: send a credit note.

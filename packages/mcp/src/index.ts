@@ -3083,6 +3083,7 @@ const BASE_TOOLS = [
         limit:  { type: 'number', description: 'Rows per page (default 25, max 100)' },
         from:   { type: 'string', description: 'Inclusive lower bound on the dataset\'s canonical timestamp field (ISO date or datetime).' },
         to:     { type: 'string', description: 'Inclusive upper bound on the dataset\'s canonical timestamp field (ISO date or datetime).' },
+        dateField: { type: 'string', description: 'einvoicing_records only: the field from/to apply to. submittedAt (default, UTC instant), transactionDate (calendar date: the tax-point date, else the issue date, the same date e-reports use), receivedAt (UTC instant the transaction was first received) or issueDate. For a date field (transactionDate, issueDate) from/to are bare YYYY-MM-DD, compared as calendar dates, inclusive on both ends, with no timezone conversion. Use transactionDate to list the transactions of a reporting period.' },
         cursor: { type: 'string', description: 'Opaque keyset cursor from a previous query_data response\'s nextCursor, to fetch the next page of the same query.' },
       },
     },
@@ -5266,10 +5267,10 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
     }
 
     case 'query_data': {
-      const { dataset, filters, columns, limit, from, to, cursor } = args as {
-        dataset: string; filters?: unknown; columns?: unknown; limit?: number; from?: string; to?: string; cursor?: string;
+      const { dataset, filters, columns, limit, from, to, dateField, cursor } = args as {
+        dataset: string; filters?: unknown; columns?: unknown; limit?: number; from?: string; to?: string; dateField?: string; cursor?: string;
       };
-      return callApi('POST', '/query', { dataset, filters, columns, limit, from, to, cursor });
+      return callApi('POST', '/query', { dataset, filters, columns, limit, from, to, dateField, cursor });
     }
 
     case 'get_setup_status':

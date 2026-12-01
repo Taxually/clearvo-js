@@ -1101,8 +1101,8 @@ export class ClearvoClient {
    * Explore tool, available to every member role.
    */
   queryData(params: QueryRequestParams): Promise<QueryResponse> {
-    const { dataset, filters, columns, limit, from, to, cursor } = params;
-    return this.request('POST', '/query', { dataset, filters, columns, limit, from, to, cursor });
+    const { dataset, filters, columns, limit, from, to, dateField, cursor } = params;
+    return this.request('POST', '/query', { dataset, filters, columns, limit, from, to, dateField, cursor });
   }
 
   /**
