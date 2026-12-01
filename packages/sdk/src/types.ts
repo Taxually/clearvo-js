@@ -2949,7 +2949,6 @@ export interface ReportingBatch {
   /** Server-computed "N Spanish business day(s) overdue"; null when not overdue. */
   overdueLabel: string | null;
   recordCount: number;
-  submittedLate: boolean;
   closedAt: string | null;
   submittedAt: string | null;
   filedAt: string | null;
