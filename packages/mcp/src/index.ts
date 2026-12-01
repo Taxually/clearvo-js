@@ -663,7 +663,7 @@ const BASE_TOOLS = [
       'A German buyer\'s Peppol address is never derived from a VAT number: send customer.electronicAddress (schemeId + value) or reference a stored confirmed Peppol participant ID. ' +
       'For German XRechnung and Peppol invoices the customer\'s stored references fill in only when the request has no explicit value: a stored confirmed Peppol participant ID ' +
       'supplies the customer Peppol address, and a stored LEITWEG_ID supplies the Leitweg-ID (when neither countrySpecific.de.leitwegId nor buyerReference is sent). ' +
-      'Other codes: PEPPOL_SCHEMATRON_VALIDATION_FAILED / XRECHNUNG_SCHEMATRON_VALIDATION_FAILED (the generated document failed its own rule check), ' +
+      'Other codes: GENERATION_FAILED with reason HELD_PLATFORM_FAULT (the document we generated failed our own schema or rule check: our fault, retried automatically, nothing to fix on the invoice), ' +
       'VALIDATION_UNAVAILABLE (the check could not run), CREDIT_NOTE_PEPPOL_UNSUPPORTED (credit and debit notes cannot go over Peppol for Singapore, Japan or the UAE; ' +
       'Germany and the other Peppol countries support them, and a credit note must reverse a previously accepted invoice in full). ' +
       'Self-billed German invoices cannot use PEPPOL: DE_SELF_BILLED_PEPPOL_NOT_SUPPORTED when requested explicitly, DE_SELF_BILLED_FORMAT_CHOICE_REQUIRED when a stored default is PEPPOL (pick ZUGFERD or XRECHNUNG). ' +

@@ -714,8 +714,11 @@ export interface SubmitInvoiceInput {
    *   ({@link PeppolCustomerUnreachableResponse}). Other errors: 422
    *   `MISSING_SELLER_PEPPOL_ID`, `CREDIT_NOTE_PEPPOL_UNSUPPORTED` (credit
    *   and debit notes cannot yet go over Peppol for Singapore, Japan or the
-   *   UAE; Germany supports them in all three formats), `PEPPOL_SCHEMATRON_VALIDATION_FAILED`,
-   *   `XRECHNUNG_SCHEMATRON_VALIDATION_FAILED`, `VALIDATION_UNAVAILABLE`.
+   *   UAE; Germany supports them in all three formats), `VALIDATION_UNAVAILABLE`.
+   *   If the document Clearvo generates fails Clearvo's own schema or rule
+   *   check, the invoice is held with status `WAITING_FOR_PLATFORM`, reason
+   *   `HELD_PLATFORM_FAULT` and error `GENERATION_FAILED` (`retryable: true`):
+   *   a fault on our side, retried automatically, nothing to fix.
    *   Self-billed German invoices cannot use PEPPOL: 400
    *   `DE_SELF_BILLED_PEPPOL_NOT_SUPPORTED` when requested explicitly, 422
    *   `DE_SELF_BILLED_FORMAT_CHOICE_REQUIRED` when a stored default is PEPPOL.
