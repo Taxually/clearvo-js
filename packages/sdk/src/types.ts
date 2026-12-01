@@ -898,7 +898,9 @@ export interface InvoiceStatusResponse extends InvoiceStatusFields {
 
 export interface ListInvoicesParams {
   limit?: number;
+  /** Cursor from a previous response's nextCursor: the page of older invoices directly after it. */
   afterId?: string;
+  /** Cursor from a previous response's prevCursor: the `limit` invoices directly newer than it, newest first. */
   beforeId?: string;
   country?: string;
   /** One of the ten statuses ({@link InvoiceStatus}). */

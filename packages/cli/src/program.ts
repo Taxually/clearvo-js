@@ -604,7 +604,7 @@ export function createProgram(): Command {
     .option('--country <code>', 'ISO 3166-1 alpha-2 country code')
     .option('--limit <n>', 'Results per page (default 25, max 100)')
     .option('--after-id <id>', 'Cursor: nextCursor from a previous response')
-    .option('--before-id <id>', 'Cursor: prevCursor from a previous response')
+    .option('--before-id <id>', 'Cursor: prevCursor from a previous response (the page directly newer, newest first)')
     .option('--received-after <iso>', 'Only invoices received after this ISO 8601 timestamp')
     .option('--entity <id>', 'Entity id (account-scoped keys only)')
     .option('--pretty', 'Pretty-print JSON output')
