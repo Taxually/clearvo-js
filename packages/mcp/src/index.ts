@@ -3950,7 +3950,7 @@ const BASE_TOOLS = [
     inputSchema: {
       type: 'object' as const,
       properties: {
-        csvContent: { type: 'string', description: 'The raw CSV text (not base64) — header row plus up to 500 data rows. See the transaction_date/currency/country/net_amount/tax_amount required columns and the optional source_reference/tax_code columns documented for POST /v1/send/bulk. tax_code is the entity\'s own client tax code (mapped in advance via create_client_tax_code/list_client_tax_codes); a BLANK tax_code gets the platform default \'S\', which must itself be registered — otherwise every such row is held (reason SETUP_NEEDED, errorCode TAX_CODE_UNMAPPED, reason.codeSource \'default\', message naming the fix: register \'S\' or fill tax_code per row). A freshly onboarded entity with no codes registered yet should expect exactly this on its first upload.' },
+        csvContent: { type: 'string', description: 'The raw CSV text (not base64) — header row plus up to 500 data rows. See the transaction_date/currency/country/net_amount/tax_amount required columns and the optional source_reference/tax_code columns documented for POST /v1/send/bulk. tax_code is optional: a blank tax_code is fine and the platform classifies the line from the stated rate/tax amount and the invoice facts, exactly as submit_invoice does for a line with no code. A code you do give must be one of the entity\'s own client tax codes (mapped in advance via create_client_tax_code/list_client_tax_codes), otherwise that row is held (reason SETUP_NEEDED, errorCode TAX_CODE_UNMAPPED).' },
         entityId: { type: 'string', description: 'Required for account-scoped keys; omit for entity-scoped keys.' },
       },
       required: ['csvContent'],
