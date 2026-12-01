@@ -8,9 +8,9 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 ## Unreleased — our own generation failures are a platform fault, retried automatically (publish after the backend PR is live)
 
-When the document Clearvo generates fails Clearvo's own schema or business-rule check, the invoice is no longer answered NEEDS_INFO with a validator code (`PEPPOL_SCHEMATRON_VALIDATION_FAILED`, `XRECHNUNG_SCHEMATRON_VALIDATION_FAILED` and the other format-check codes) and a `validationReport`. It is held with status `WAITING_FOR_PLATFORM`, reason `HELD_PLATFORM_FAULT` and error `GENERATION_FAILED` (`retryable: true`), and Clearvo retries it automatically: nothing to fix on the invoice.
+When the document Clearvo generates fails Clearvo's own schema or business-rule check, the invoice is held with status `WAITING_FOR_PLATFORM`, reason `HELD_PLATFORM_FAULT` and error `GENERATION_FAILED` (`retryable: true`), and Clearvo retries it automatically: nothing to fix on the invoice. The one exception is a value the customer supplied in the wrong format (an identifier such as an ABN, GLN or Belgian enterprise number, or a code they sent): that stays NEEDS_INFO with the format-check code (`PEPPOL_SCHEMATRON_VALIDATION_FAILED`, `PINT_AUNZ_VALIDATION_FAILED`, ...), a message naming the field, a `hint` and `details[]`.
 
-- SDK: the `countrySpecific.de` documentation drops the two retired codes and describes the hold. No type change.
+- SDK: the `countrySpecific.de` documentation describes both answers. `SendRejectionBody` gains optional `details?: CustomerFieldViolation[]` (`rule`, `field`, `description`, `ruleId`, `message`), `hint` and `validationReport`; `CustomerFieldViolation` is exported. Additive only.
 - MCP: the `submit_invoice` description says the same, matching the hosted connector.
 - CLI: no change.
 - npm release needs: patch bump `@clearvo/sdk` 0.15.2, `@clearvo/mcp` 0.16.2; publish runs from CI after the backend release.
