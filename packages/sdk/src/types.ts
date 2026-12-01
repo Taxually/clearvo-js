@@ -1199,9 +1199,29 @@ export interface SimulateReceivedInvoicesResponse {
 export interface ListInvoicesResponse {
   /** Each row carries the {@link InvoiceStatusFields} block; cast a row to `InvoiceStatusFields & Record<string, unknown>` to read it. */
   invoices: unknown[];
-  total: number;
+  pagination: ListInvoicesPagination;
+}
+
+/**
+ * `pagination` on GET /v1/invoices. Cursor mode (afterId/beforeId supplied) returns limit, hasNext, hasPrev,
+ * nextCursor and prevCursor; offset mode (page) also returns total, page and pages.
+ */
+export interface ListInvoicesPagination {
+  limit: number;
+  /** True when older invoices exist after this page. */
+  hasNext: boolean;
+  /** True when newer invoices exist before this page. */
+  hasPrev: boolean;
+  /** Pass as afterId for the next (older) page. Null when no older invoice exists. */
   nextCursor: string | null;
+  /** Pass as beforeId for the previous (newer) page. Null for an empty page. */
   prevCursor: string | null;
+  /** Offset mode only. */
+  total?: number;
+  /** Offset mode only. */
+  page?: number;
+  /** Offset mode only. */
+  pages?: number;
 }
 
 /**

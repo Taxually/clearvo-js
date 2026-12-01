@@ -10,10 +10,10 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 `GET /v1/invoices` with `before_id` now returns the `limit` invoices directly newer than the cursor, newest first, so paging back with `prevCursor` lands on the page you came from. Before, it returned the newest invoices in the account. `hasNext`/`hasPrev` are exact in both directions and `nextCursor` is null only when no older invoice exists.
 
-- SDK: `afterId` and `beforeId` on `ListInvoicesParams` are documented. No type change.
-- MCP: the `list_invoices` `before_id` description says the same.
-- CLI: the `--before-id` help text says the same.
-- npm release needs: patch bump `@clearvo/sdk` 0.15.2, `@clearvo/mcp` 0.16.2, `@clearvo/cli` 0.15.2; publish runs from CI after the backend release.
+- SDK: `afterId` and `beforeId` on `ListInvoicesParams` are documented. `ListInvoicesResponse` now matches what the API has always returned: `invoices` plus a `pagination` object (new type `ListInvoicesPagination`: `limit`, `hasNext`, `hasPrev`, `nextCursor`, `prevCursor`, and `total`/`page`/`pages` in offset mode). The old top-level `total`/`nextCursor`/`prevCursor` were never in the response; code reading them must read `pagination.*` instead (type-level change only, no runtime change).
+- MCP: the `list_invoices` `before_id` description says the same, the description points to `pagination.nextCursor`/`prevCursor`/`hasNext`/`hasPrev`, and `limit` states the real default 50, max 200.
+- CLI: the `invoices list` `--before-id` help says the same, and `--limit` states the real default 50, max 200.
+- npm release needs: patch bump `@clearvo/sdk` 0.15.3, `@clearvo/mcp` 0.16.3, `@clearvo/cli` 0.15.2 (above main and the open fault-retry PR, which takes sdk 0.15.2 / mcp 0.16.2); publish runs from CI after the backend release.
 
 ## Unreleased — one correction route for every country (publish after the backend PR is live)
 
