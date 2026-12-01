@@ -650,11 +650,15 @@ export interface SubmitInvoiceInput {
   /** For credit/debit notes: the original invoice's own number and issue date. `ksefNumber` is Poland only. */
   originalInvoiceRef?: { invoiceNumber: string; issueDate: string; ksefNumber?: string };
   /**
-   * Id (from a prior submit response) of the rejected invoice this submission
-   * re-attempts (a plain resubmission). For a credit/debit note use
-   * `originalInvoiceRef` instead. A REJECTED, UNROUTABLE, or NEEDS_INFO invoice can all be
-   * corrected this way — a NEEDS_INFO record is no longer a dead end. To
-   * resubmit, resend the corrected document to POST /v1/send with the same invoice number.
+   * Id (from a prior submit response) of the invoice this submission re-attempts
+   * (a plain resubmission). For a credit/debit note use `originalInvoiceRef`
+   * instead. The route is the same in every country. A NEEDS_INFO invoice (stopped
+   * before any authority, French e-reporting included) is fixed in place: send the
+   * corrected invoice with the same invoiceNumber and this field; it keeps its id
+   * and no new document is created. A REJECTED or UNROUTABLE invoice is replaced by
+   * a new document, so send it with a different invoiceNumber where the country
+   * requires one. An accepted, delivered or in-progress invoice cannot be corrected
+   * this way: send a credit note.
    */
   correctsInvoiceId?: string;
   customerReference?: string;
@@ -792,8 +796,8 @@ export interface SubmitInvoiceInput {
    * code with movement `own_goods_movement`): for an outbound transfer (sale) the
    * French origin, for an inbound transfer (purchase) the origin member state, used
    * to find your own VAT registration in the other member state; an own-goods
-   * transfer without it parks NEEDS_INFO naming shipFrom.country (fixable with the
-   * needs-info PATCH).
+   * transfer without it parks NEEDS_INFO naming shipFrom.country (correct it by
+   * sending the corrected invoice with the same invoiceNumber and `correctsInvoiceId`).
    */
   shipFrom?: { country: string };
   /** Where the goods arrive (optional). Still required for an outbound France e-reporting own-goods stock transfer (shipFrom in France) to name the destination member state. */
