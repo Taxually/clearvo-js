@@ -2212,15 +2212,17 @@ export function createProgram(): Command {
     .option('--limit <n>', 'Rows per page (default 25, max 100)')
     .option('--from <date>', 'Inclusive lower bound on the dataset\'s canonical timestamp field')
     .option('--to <date>', 'Inclusive upper bound on the dataset\'s canonical timestamp field')
+    .option('--date-field <field>', 'einvoicing_records only: the field --from/--to apply to: submittedAt (default) | transactionDate | receivedAt | issueDate. For transactionDate and issueDate, --from/--to are bare YYYY-MM-DD calendar dates')
     .option('--cursor <token>', 'nextCursor from a previous run, to fetch the next page of the same query')
     .option('--pretty', 'Pretty-print JSON output')
-    .action(async (opts: { dataset: string; filter: string[]; columns?: string; limit?: string; from?: string; to?: string; cursor?: string; pretty?: boolean }) => {
+    .action(async (opts: { dataset: string; filter: string[]; columns?: string; limit?: string; from?: string; to?: string; dateField?: string; cursor?: string; pretty?: boolean }) => {
       const filters = opts.filter.map(parseFilterOption);
       const body: Record<string, unknown> = { dataset: opts.dataset, filters };
       if (opts.columns) body.columns = opts.columns.split(',');
       if (opts.limit)   body.limit = Number(opts.limit);
       if (opts.from)    body.from = opts.from;
       if (opts.to)      body.to = opts.to;
+      if (opts.dateField) body.dateField = opts.dateField;
       if (opts.cursor)  body.cursor = opts.cursor;
       const result = await api('POST', '/query', body);
       print(result, !!opts.pretty);
