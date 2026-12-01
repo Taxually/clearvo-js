@@ -2009,7 +2009,7 @@ const BASE_TOOLS = [
       'NOT_VALIDATED), validation (what was checked against which rule set and version, with error/warning counts and a summary; ' +
       'the findings are on get_invoice), attachments (the supplier\'s supporting documents, listed only, never the bytes), ' +
       'rendition (original | generated | none: how the PDF read answers; every received document in any country has a PDF, the generated one being a readable copy of the received e-invoice whose XML is the legal record) and supersededBy. ' +
-      'Paginate using the nextCursor / prevCursor values returned in each response: pass nextCursor as after_id to advance forward.',
+      'Paginate using pagination.nextCursor / pagination.prevCursor in each response: pass nextCursor as after_id for the next (older) page and prevCursor as before_id for the previous (newer) page; pagination.hasNext / hasPrev say whether one exists.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -2028,9 +2028,9 @@ const BASE_TOOLS = [
           type: 'string',
           description: 'Filter on the buyer\'s decision: in_review, approved, partially_approved, disputed or refused. A regime\'s own native code (for example PAYMENT_SENT) is also accepted.',
         },
-        limit:     { type: 'number', description: 'Results per page (default 25, max 100)' },
+        limit:     { type: 'number', description: 'Results per page (default 50, max 200)' },
         after_id:  { type: 'string', description: 'Return invoices submitted before this invoice ID (use nextCursor from a previous response)' },
-        before_id: { type: 'string', description: 'Return invoices submitted after this invoice ID (use prevCursor from a previous response)' },
+        before_id: { type: 'string', description: 'Return the page directly newer than this invoice ID, still newest first (use prevCursor from a previous response)' },
         receivedAfter: { type: 'string', description: 'ISO 8601 timestamp — only invoices whose Clearvo-side received/created timestamp is strictly after this. A monotonic "what\'s new since I last checked" cursor, distinct from issueDate — most relevant for Mexico CFDIs, where SAT can publish a document days after its own issue date.' },
       },
     },

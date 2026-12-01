@@ -33,6 +33,7 @@ export type {
   InvoiceStatusResponse,
   ListInvoicesParams,
   ListInvoicesResponse,
+  ListInvoicesPagination,
   SimulateReceivedInvoicesInput,
   SimulateReceivedInvoicesResponse,
   TaxCalculateRequest,

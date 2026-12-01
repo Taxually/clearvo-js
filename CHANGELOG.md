@@ -6,6 +6,15 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 **2026-11-10 release: `@clearvo/sdk` 0.7.0, `@clearvo/mcp` 0.8.0, `@clearvo/cli` 0.7.0** (previous npm versions: 0.6.0, 0.7.0, 0.6.0). One combined minor release of the "Unreleased" blocks below (fix an invoice with one call, opt-in platform rules, retry with master data, country coverage list); all of their backend changes are live in production. **Type-level breaking change:** `seller` is removed from `TaxCalculateRequest` (SDK) and the `calculate_tax` input schema (MCP); send `supplier` instead.
 
+## Unreleased — backward invoice paging returns the adjacent page (publish after the backend PR is live)
+
+`GET /v1/invoices` with `before_id` now returns the `limit` invoices directly newer than the cursor, newest first, so paging back with `prevCursor` lands on the page you came from. Before, it returned the newest invoices in the account. `hasNext`/`hasPrev` are exact in both directions and `nextCursor` is null only when no older invoice exists.
+
+- SDK: `afterId` and `beforeId` on `ListInvoicesParams` are documented. `ListInvoicesResponse` now matches what the API has always returned: `invoices` plus a `pagination` object (new type `ListInvoicesPagination`: `limit`, `hasNext`, `hasPrev`, `nextCursor`, `prevCursor`, and `total`/`page`/`pages` in offset mode). The old top-level `total`/`nextCursor`/`prevCursor` were never in the response; code reading them must read `pagination.*` instead (type-level change only, no runtime change).
+- MCP: the `list_invoices` `before_id` description says the same, the description points to `pagination.nextCursor`/`prevCursor`/`hasNext`/`hasPrev`, and `limit` states the real default 50, max 200.
+- CLI: the `invoices list` `--before-id` help says the same, and `--limit` states the real default 50, max 200.
+- npm release needs: patch bump `@clearvo/sdk` 0.15.3, `@clearvo/mcp` 0.16.3, `@clearvo/cli` 0.15.2 (above main and the open fault-retry PR, which takes sdk 0.15.2 / mcp 0.16.2); publish runs from CI after the backend release.
+
 ## Unreleased — one correction route for every country (publish after the backend PR is live)
 
 A correction follows one route in every country. An invoice waiting for information (NEEDS_INFO, French e-reporting included) is corrected by sending the corrected invoice with the same `invoiceNumber` or `correctsInvoiceId`: it is fixed in place, keeps its id and creates no new row. A rejected or unroutable invoice is replaced by a new invoice. An accepted, delivered or in-progress invoice cannot be corrected: send a credit note.
