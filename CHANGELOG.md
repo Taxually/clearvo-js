@@ -6,6 +6,15 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 **2026-11-10 release: `@clearvo/sdk` 0.7.0, `@clearvo/mcp` 0.8.0, `@clearvo/cli` 0.7.0** (previous npm versions: 0.6.0, 0.7.0, 0.6.0). One combined minor release of the "Unreleased" blocks below (fix an invoice with one call, opt-in platform rules, retry with master data, country coverage list); all of their backend changes are live in production. **Type-level breaking change:** `seller` is removed from `TaxCalculateRequest` (SDK) and the `calculate_tax` input schema (MCP); send `supplier` instead.
 
+## Unreleased — our own generation failures are a platform fault, retried automatically (publish after the backend PR is live)
+
+When the document Clearvo generates fails Clearvo's own schema or business-rule check, the invoice is held with status `WAITING_FOR_PLATFORM`, reason `HELD_PLATFORM_FAULT` and error `GENERATION_FAILED` (`retryable: true`), and Clearvo retries it automatically: nothing to fix on the invoice. The one exception is a value the customer supplied in the wrong format (an identifier such as an ABN, GLN or Belgian enterprise number, or a code they sent): that stays NEEDS_INFO with the format-check code (`PEPPOL_SCHEMATRON_VALIDATION_FAILED`, `PINT_AUNZ_VALIDATION_FAILED`, ...), a message naming the field, a `hint` and `details[]`.
+
+- SDK: the `countrySpecific.de` documentation describes both answers. `SendRejectionBody` gains optional `details?: CustomerFieldViolation[]` (`rule`, `field`, `description`, `ruleId`, `message`), `hint` and `validationReport`; `CustomerFieldViolation` is exported. Additive only.
+- MCP: the `submit_invoice` description says the same, matching the hosted connector.
+- CLI: no change.
+- npm release needs: patch bump `@clearvo/sdk` 0.15.2, `@clearvo/mcp` 0.16.2; publish runs from CI after the backend release.
+
 ## Unreleased — one correction route for every country (publish after the backend PR is live)
 
 A correction follows one route in every country. An invoice waiting for information (NEEDS_INFO, French e-reporting included) is corrected by sending the corrected invoice with the same `invoiceNumber` or `correctsInvoiceId`: it is fixed in place, keeps its id and creates no new row. A rejected or unroutable invoice is replaced by a new invoice. An accepted, delivered or in-progress invoice cannot be corrected: send a credit note.

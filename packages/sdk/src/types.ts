@@ -714,8 +714,15 @@ export interface SubmitInvoiceInput {
    *   ({@link PeppolCustomerUnreachableResponse}). Other errors: 422
    *   `MISSING_SELLER_PEPPOL_ID`, `CREDIT_NOTE_PEPPOL_UNSUPPORTED` (credit
    *   and debit notes cannot yet go over Peppol for Singapore, Japan or the
-   *   UAE; Germany supports them in all three formats), `PEPPOL_SCHEMATRON_VALIDATION_FAILED`,
-   *   `XRECHNUNG_SCHEMATRON_VALIDATION_FAILED`, `VALIDATION_UNAVAILABLE`.
+   *   UAE; Germany supports them in all three formats), `VALIDATION_UNAVAILABLE`.
+   *   When a value you supplied (an identifier in the wrong format, a code you
+   *   sent) fails the generated document's check, the invoice is NEEDS_INFO
+   *   with `PEPPOL_SCHEMATRON_VALIDATION_FAILED` /
+   *   `XRECHNUNG_SCHEMATRON_VALIDATION_FAILED` and `details[]` naming the field
+   *   ({@link CustomerFieldViolation}). Any other failure of the document
+   *   Clearvo generates is held with status `WAITING_FOR_PLATFORM`, reason
+   *   `HELD_PLATFORM_FAULT` and error `GENERATION_FAILED` (`retryable: true`):
+   *   a fault on our side, retried automatically, nothing to fix.
    *   Self-billed German invoices cannot use PEPPOL: 400
    *   `DE_SELF_BILLED_PEPPOL_NOT_SUPPORTED` when requested explicitly, 422
    *   `DE_SELF_BILLED_FORMAT_CHOICE_REQUIRED` when a stored default is PEPPOL.
@@ -5048,7 +5055,8 @@ export interface SendRejectionEntry {
  * The `POST /v1/send` body of a stored rejection (HTTP 200, `ok: false`; the SDK throws it as a ClearvoError unless
  * `throwOnRejected` is false). A malformed or incomplete invoice is accepted, normalised, enriched and then
  * checked by the platform's rules: `error` is an object (never a string), `errors[]` carries every failure, and
- * the document is stored (NEEDS_INFO or REJECTED) unless it cannot be identified. The old `details[]` is gone.
+ * the document is stored (NEEDS_INFO or REJECTED) unless it cannot be identified. `details[]` appears only when a
+ * value you supplied failed the generated e-invoice document's format check (see {@link CustomerFieldViolation}).
  * A 503 with code `VALIDATION_RULES_UNAVAILABLE` means the rules could not be loaded — nothing was checked or stored;
  * retry with the same idempotency key.
  */
@@ -5074,6 +5082,30 @@ export interface SendRejectionBody {
   id?: string;
   /** Present only when a record was stored. */
   referenceId?: string;
+  /**
+   * Present when a value you supplied (an identifier such as an ABN, GLN or Belgian enterprise number, or a code you
+   * sent) is not in the format the e-invoice document requires: `error.code` is the document's format-check code
+   * (for example `PEPPOL_SCHEMATRON_VALIDATION_FAILED` or `PINT_AUNZ_VALIDATION_FAILED`), one entry per failed rule.
+   */
+  details?: CustomerFieldViolation[];
+  /** With `details[]`: what to do, e.g. `Correct the value named in "details" and resubmit.` */
+  hint?: string;
+  /** With `details[]` on a Peppol BIS or XRechnung invoice: the full validation report. */
+  validationReport?: Record<string, unknown>;
+}
+
+/** One format rule a value you supplied failed in the generated e-invoice document (`SendRejectionBody.details`). */
+export interface CustomerFieldViolation {
+  /** The rule identifier from the format's specification, e.g. `PEPPOL-COMMON-R043` or `ibr-120`. */
+  rule: string;
+  /** The value the rule checks, in plain words, e.g. `Belgian enterprise number (seller or buyer identifier)`. */
+  field: string;
+  /** The rule's own text from the specification. */
+  description: string;
+  /** Same as `rule`, kept for existing integrations. */
+  ruleId: string;
+  /** Same as `description`, kept for existing integrations. */
+  message: string;
 }
 
 /** Any JSON error body, with the extra fields the Filings upload routes add. */

@@ -19,6 +19,7 @@ export type {
   ClearvoClientOptions,
   SendRejectionEntry,
   SendRejectionBody,
+  CustomerFieldViolation,
   InvoiceRecordTimestamps,
   Entity,
   CreateEntityInput,
