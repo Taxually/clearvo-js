@@ -577,6 +577,7 @@ const BASE_TOOLS = [
   {
     name: 'submit_invoice',
     description:
+      'The response also carries conversion ({ taxReportingCurrency, exchangeRate, rateOrigin (supplied: your rate; clearvo: a published rate Clearvo applied), rateSource { code, name } (the publisher, null when you supplied the rate), rateDate (the date the rate is for), requestedDate (the date asked for), convertedAmounts }; read-only, ignored if sent, absent when no conversion applies). ' +
       'Submit a B2B invoice to a national tax authority for clearance or registration. ' +
       'Required in Italy (SDI), Poland (KSeF), Romania (ANAF), Spain (SII or VeriFactu — ' +
       'whichever this entity\'s Jurisdictions setup enrolled it in; the two are mutually ' +
@@ -693,7 +694,7 @@ const BASE_TOOLS = [
         companyCode: { type: 'string', description: 'Optional company code (a division of this entity; Enterprise plans only). Trimmed, max 50, matched without regard to case. Omit it to use the entity\'s default company code, else none. An unknown or archived code is stored with the error company_code_unknown, and a code outside its validFrom/validTo window on the transaction date with the error company_code_not_valid_on_date (an entity default outside its window is not applied, with a warning); a plan without company codes fails with 403 company_codes_not_included. Stored on the record and echoed on the response; company-code-scoped rules fire only for it.' },
         issueDate: { type: 'string', description: 'Issue date in YYYY-MM-DD format' },
         currency: { type: 'string', description: 'ISO 4217 currency code (e.g. "EUR", "PLN", "GBP")' },
-        taxReportingCurrency: { type: 'string', description: 'ISO 4217 currency code this invoice must be VAT-reported in, when it differs from currency (EN16931 BT-6 — e.g. a EUR invoice for a transaction whose jurisdiction reports in RON). Omit to let it resolve automatically from the transaction\'s own tax jurisdiction; only set it to override that. When the resolved reporting currency differs from currency, you should also supply exchangeRate or taxReporting below — without one the invoice is still sent with the warning MISSING_EXCHANGE_RATE, except where the authority needs the conversion (Hungary: MISSING_EXCHANGE_RATE_REQUIRED stops it). Clearvo never fetches or computes an exchange rate itself.' },
+        taxReportingCurrency: { type: 'string', description: 'ISO 4217 currency code this invoice must be VAT-reported in, when it differs from currency (EN16931 BT-6 — e.g. a EUR invoice for a transaction whose jurisdiction reports in RON). Omit to let it resolve automatically from the transaction\'s own tax jurisdiction; only set it to override that. When the resolved reporting currency differs from currency, you should also supply exchangeRate or taxReporting below — when you supply no rate, Clearvo applies a published rate for the invoice date under the account\'s currencyConversion setting (see get_tax_settings) and reports it in the read-only conversion block on the response; a supplied rate always wins. With the setting off or supplied-rate-required, a missing rate sends the invoice with the warning MISSING_EXCHANGE_RATE, except where the authority needs the conversion (Hungary, Malaysia, Romania: MISSING_EXCHANGE_RATE_REQUIRED stops it).' },
         exchangeRate: { type: 'number', description: 'currency -> taxReportingCurrency rate, applied uniformly to every total. Mutually exclusive with taxReporting — supply one or the other, never both.' },
         taxReporting: {
           type: 'object',
@@ -1974,6 +1975,7 @@ const BASE_TOOLS = [
   {
     name: 'get_requirements',
     description:
+      'The response also carries currencyConversion ({ permittedSources: [{ code, name }] the exchange-rate publishers allowed for this country in priority order, defaultSource }; null when none is on file), the rate sources an add_registration or update_registration exchangeRateSource may name. ' +
       'Get the e-invoicing and tax requirements for a specific country. ' +
       'Returns: whether e-invoicing is mandatory and from when, supported invoice document types (invoice, credit note), ' +
       'Peppol scheme ID for that country, VAT number format description and validation regex, ' +
@@ -1997,6 +1999,7 @@ const BASE_TOOLS = [
   {
     name: 'list_invoices',
     description:
+      'Every invoice also carries conversion ({ taxReportingCurrency, exchangeRate, rateOrigin (supplied: your rate; clearvo: a published rate Clearvo applied), rateSource { code, name } (the publisher, null when you supplied the rate), rateDate (the date the rate is for), requestedDate (the date asked for), convertedAmounts }; read-only, ignored if sent, absent when no conversion applies). ' +
       'List invoices previously submitted through Clearvo. ' +
       'Filter by country, status, reason, customer response, or date. ' +
       'An invoice held for an unmapped tax code (SETUP_NEEDED, errorCode TAX_CODE_UNMAPPED) has no tax treatment, so no mandate and no country yet: its country and transactionId are null and the country filter never matches it. ' +
@@ -2038,6 +2041,7 @@ const BASE_TOOLS = [
   {
     name: 'get_invoice',
     description:
+      'The invoice also carries conversion ({ taxReportingCurrency, exchangeRate, rateOrigin (supplied: your rate; clearvo: a published rate Clearvo applied), rateSource { code, name } (the publisher, null when you supplied the rate), rateDate (the date the rate is for), requestedDate (the date asked for), convertedAmounts }; read-only, ignored if sent, absent when no conversion applies). ' +
       'Fetch complete detail for a single invoice by its Clearvo ID or authority reference number ' +
       '(SDI IdentificativoSdI, KSeF referenceNumber, NAV ID, etc.). ' +
       'Returns everything in list_invoices (including ingestedAt and canVoid, true exactly when void_invoice would void it now), plus `nextStep` ({actor, message, fixUrl?} or null: who must act and where), the same fields poll_status and submit_invoice return, plus: full event log, country authority references, ' +
@@ -2472,6 +2476,7 @@ const BASE_TOOLS = [
   {
     name: 'add_registration',
     description:
+      'Optional exchangeRateSource names the published exchange-rate source to use for this registration, limited to the sources get_requirements lists for the country (any other value is rejected with HTTP 400). ' +
       'Record a new tax registration for an entity. This covers any tax identifier issued by any tax authority ' +
       'worldwide — not just VAT: a US state sales-tax permit, GST registration, IOSS, OSS, or another local scheme ' +
       'all count. Use this whenever the entity registers with a tax authority anywhere, whether or not the ' +
@@ -2490,6 +2495,7 @@ const BASE_TOOLS = [
         },
         country: { type: 'string', description: 'ISO 3166-1 alpha-2 country code. Not required for IOSS (applies EU-wide).' },
         taxNumber: { type: 'string', description: 'The registration or VAT number issued by the authority. Optional — can be added later once received. Omit to self-certify that the registration exists without yet recording the number.' },
+        exchangeRateSource: { type: 'string', description: 'Published exchange-rate source to use for this registration, one of the permittedSources get_requirements returns for the country. Optional; any other value is rejected with HTTP 400.' },
         collectFromDate: { type: ['string', 'null'], description: 'When tax collection should start. Pass null to start immediately, or an ISO date (YYYY-MM-DD) to defer to a future date. Omit entirely to leave collection unset (call set_registration_collection later instead).' },
         entityId: { type: 'string', description: 'Entity to register. Required for account-scoped keys; omit for entity-scoped keys.' },
       },
@@ -2547,6 +2553,7 @@ const BASE_TOOLS = [
   {
     name: 'update_registration',
     description:
+      'Optional exchangeRateSource sets (a string) or clears (null) the registration\'s published exchange-rate source, limited to the sources get_requirements lists for the country (any other value is rejected with HTTP 400). ' +
       'Edit an existing tax registration\'s number and/or secondary identifiers (e.g. France\'s SIRET, Germany\'s ' +
       'Steuernummer, Handelsregisternummer, Registergericht, Sitz, managing-director names, or Kleinunternehmer ' +
       'flag) in place. Use this instead of deleting and re-adding a registration when only the number ' +
@@ -2573,6 +2580,7 @@ const BASE_TOOLS = [
           description: 'The tax number ID or obligation ID of the registration (from list_registrations — use taxNumberId or obligationId field)',
         },
         taxNumber: { type: ['string', 'null'], description: 'New registration/VAT number. Pass null or an empty string to clear it. Omit entirely to leave it unchanged.' },
+        exchangeRateSource: { type: ['string', 'null'], description: 'Published exchange-rate source for this registration, one of the permittedSources get_requirements returns for the country. Pass null to clear it. Omit to leave it unchanged; any other value is rejected with HTTP 400.' },
         extraFields: { type: 'object', additionalProperties: { type: ['string', 'null'] }, description: 'Secondary identifiers to merge in, e.g. { "fr_siret": "12345678901234" } or { "de_handelsregisternummer": "HRB 12345" }. A string value overwrites that key; an explicit null deletes it; an omitted key is left unchanged.' },
       },
       required: ['registrationId'],
@@ -3107,6 +3115,7 @@ const BASE_TOOLS = [
   {
     name: 'get_tax_settings',
     description:
+      'The response also carries currencyConversion (automatic | off | supplied-rate-required): whether Clearvo applies a published exchange rate when an invoice needs a currency conversion and you supplied none; automatic is the default. ' +
       'Read the account-level tax calculation settings: VAT validation mode, how to treat ' +
       'unverifiable VAT numbers, default tax-inclusive/exclusive pricing, default product category, ' +
       'and US address precision. The response includes a "descriptions" object explaining what each ' +
@@ -3127,6 +3136,7 @@ const BASE_TOOLS = [
   {
     name: 'update_tax_settings',
     description:
+      'currencyConversion (automatic | off | supplied-rate-required; null restores the default, automatic) sets whether Clearvo applies a published exchange rate when you supply none; administrators only. ' +
       'Update account-level tax calculation settings. Call get_tax_settings first to see current values ' +
       'and their explanations before changing anything — and before confirming, if the account\'s catalogue ' +
       'is mostly one product type (e.g. all SaaS), set defaultTaxCategorySlug for that type rather than ' +
@@ -3151,6 +3161,7 @@ const BASE_TOOLS = [
         },
         defaultCompanyCode: { type: ['string', 'null'], description: "Entity-level default company code: the company code a calculation or send that names none is recorded under. Must be an active code from list_company_codes; null clears it. Enterprise only (403 \"company_codes_not_included\" otherwise)." },
         apPoDisposition: { type: ['string', 'null'], enum: ['warn', 'hold', 'ignore', null], description: "How a purchase-order fact mismatch (poComparison) affects the AP decision outcome — 'warn' (default) surfaces it without blocking, 'hold' forces outcome HELD, 'ignore' skips PO comparison for outcome purposes. null clears it back to the platform default ('warn')." },
+        currencyConversion: { type: ['string', 'null'], enum: ['automatic', 'off', 'supplied-rate-required', null], description: "Whether Clearvo applies a published exchange rate when an invoice needs a currency conversion and none was supplied. 'automatic' (default) applies one; 'off' never does; 'supplied-rate-required' stops the invoice unless you supply the rate. null restores the default. Administrators only." },
         confirmed: { type: 'boolean', description: 'Set true once the user has reviewed these settings — marks the onboarding step complete, independent of whether any value changed.' },
       },
     },
@@ -3936,6 +3947,7 @@ const BASE_TOOLS = [
   {
     name: 'submit_invoices_bulk',
     description:
+      'Each row\'s invoice carries the same read-only conversion ({ taxReportingCurrency, exchangeRate, rateOrigin (supplied: your rate; clearvo: a published rate Clearvo applied), rateSource { code, name } (the publisher, null when you supplied the rate), rateDate (the date the rate is for), requestedDate (the date asked for), convertedAmounts }; read-only, ignored if sent, absent when no conversion applies). ' +
       'Submits (does not just validate) many transactions at once from a CSV file, through the exact same resolution/' +
       'dispatch pipeline as submit_invoice, one call per row. csvContent is the raw CSV text — never base64-encode it. Up ' +
       'to 500 rows / 25 MB, processed synchronously with per-row outcomes in the response — this tool refuses (without ' +
@@ -5117,6 +5129,7 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
       const { registrationId, extraFields } = args as { registrationId: string; taxNumber?: string | null; extraFields?: Record<string, string | null> };
       const body: Record<string, unknown> = {};
       if ('taxNumber' in args) body.taxNumber = args.taxNumber;
+      if ('exchangeRateSource' in args) body.exchangeRateSource = args.exchangeRateSource;
       if (extraFields !== undefined) body.extraFields = extraFields;
       return callApi('PATCH', `/tax/registrations/${encodeURIComponent(registrationId)}`, body);
     }
@@ -5279,8 +5292,8 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
       return callApi('GET', '/tax/settings');
 
     case 'update_tax_settings': {
-      const { vatValidationMode, vatUnverifiableTreatment, defaultPriceIncludesTax, defaultTaxCategorySlug, usAddressPrecision, dutiesEnabled, dutyRatePolicyForHs6, defaultCountryOfOrigin, apTolerance, apPoDisposition, defaultCompanyCode, confirmed } = args;
-      return callApi('PATCH', '/tax/settings', { vatValidationMode, vatUnverifiableTreatment, defaultPriceIncludesTax, defaultTaxCategorySlug, usAddressPrecision, dutiesEnabled, dutyRatePolicyForHs6, defaultCountryOfOrigin, apTolerance, apPoDisposition, defaultCompanyCode, confirmed });
+      const { vatValidationMode, vatUnverifiableTreatment, defaultPriceIncludesTax, defaultTaxCategorySlug, usAddressPrecision, dutiesEnabled, dutyRatePolicyForHs6, defaultCountryOfOrigin, apTolerance, apPoDisposition, defaultCompanyCode, currencyConversion, confirmed } = args;
+      return callApi('PATCH', '/tax/settings', { vatValidationMode, vatUnverifiableTreatment, defaultPriceIncludesTax, defaultTaxCategorySlug, usAddressPrecision, dutiesEnabled, dutyRatePolicyForHs6, defaultCountryOfOrigin, apTolerance, apPoDisposition, defaultCompanyCode, currencyConversion, confirmed });
     }
 
     case 'get_reporting_obligations':

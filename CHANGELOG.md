@@ -6,6 +6,15 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 **2026-11-10 release: `@clearvo/sdk` 0.7.0, `@clearvo/mcp` 0.8.0, `@clearvo/cli` 0.7.0** (previous npm versions: 0.6.0, 0.7.0, 0.6.0). One combined minor release of the "Unreleased" blocks below (fix an invoice with one call, opt-in platform rules, retry with master data, country coverage list); all of their backend changes are live in production. **Type-level breaking change:** `seller` is removed from `TaxCalculateRequest` (SDK) and the `calculate_tax` input schema (MCP); send `supplier` instead.
 
+## Unreleased — automatic exchange rates for invoices in another currency (publish after the backend PR is live)
+
+When an invoice is in a different currency from the one its tax is reported in and carries no rate, Clearvo now applies a published rate for the invoice date by default and reports it in a read-only `conversion` block. A rate you supply always wins.
+
+- SDK: new types `PublicConversion`, `RateOrigin`, `InvoiceConversionFields`, `CurrencyConversionMode`, `TaxSettings`; `SendResult.conversion`; `CountryRequirements.currencyConversion` (`permittedSources`, `defaultSource`); `exchangeRateSource` on `TaxRegistration`, `AddRegistrationInput`, `UpdateRegistrationInput` and `UpdateRegistrationResponse`; new `getTaxSettings()` and `updateTaxSettings({ currencyConversion })`. The SDK never derives a rate itself: the server does. The `taxReportingCurrency` documentation no longer says a rate is never fetched.
+- MCP: the invoice tools describe `conversion`; `get_tax_settings` and `update_tax_settings` carry `currencyConversion` (automatic, off, supplied-rate-required, or null for the default); `add_registration` and `update_registration` carry `exchangeRateSource`; `get_requirements` lists `currencyConversion.permittedSources`; Hungary, Malaysia and Romania stop on a missing rate (`MISSING_EXCHANGE_RATE_REQUIRED`). Matches the hosted connector.
+- CLI: `clearvo send` prints a rate line on stderr (rate, publisher, rate date); new `clearvo tax-settings get|set --currency-conversion`; `clearvo registrations add|update --exchange-rate-source`.
+- npm release needs: minor bump `@clearvo/sdk` 0.16.0, `@clearvo/mcp` 0.17.0, `@clearvo/cli` 0.16.0; publish runs from CI after the backend release.
+
 ## Unreleased — one correction route for every country (publish after the backend PR is live)
 
 A correction follows one route in every country. An invoice waiting for information (NEEDS_INFO, French e-reporting included) is corrected by sending the corrected invoice with the same `invoiceNumber` or `correctsInvoiceId`: it is fixed in place, keeps its id and creates no new row. A rejected or unroutable invoice is replaced by a new invoice. An accepted, delivered or in-progress invoice cannot be corrected: send a credit note.

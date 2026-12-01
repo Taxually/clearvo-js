@@ -43,6 +43,22 @@ function parseClassificationCodes(values: string[]): Array<{ system: string; cod
   });
 }
 
+/**
+ * The one-line, human-readable form of an invoice's read-only `conversion` block, or null when the invoice carries none
+ * (or no rate). `clearvo send` prints it on stderr after the JSON body, so a person sees which rate was used and where it came from.
+ */
+export function describeConversion(result: Record<string, unknown>): string | null {
+  const c = result.conversion as { taxReportingCurrency?: string; exchangeRate?: number; rateOrigin?: string; rateSource?: { code?: string; name?: string }; rateDate?: string; requestedDate?: string } | undefined;
+  if (!c || typeof c !== 'object' || c.exchangeRate === undefined) return null;
+  const to = c.taxReportingCurrency ? ` to ${c.taxReportingCurrency}` : '';
+  if (c.rateOrigin === 'clearvo') {
+    const publisher = c.rateSource?.name ? ` from ${c.rateSource.name}${c.rateSource.code ? ` (${c.rateSource.code})` : ''}` : '';
+    const date = c.rateDate ? `, rate date ${c.rateDate}${c.requestedDate && c.requestedDate !== c.rateDate ? ` (requested ${c.requestedDate})` : ''}` : '';
+    return `Rate: ${c.exchangeRate}${to}, applied by Clearvo${publisher}${date}.`;
+  }
+  return `Rate: ${c.exchangeRate}${to}, supplied by you.`;
+}
+
 /** Parse a CSV of tax numbers: header names countryCode (or country), taxNumber (or tax_number), optional companyName (or company_name, company). */
 export function parseTaxNumberCsv(text: string): Array<{ countryCode: string; taxNumber: string; companyName?: string }> {
   const rows: string[][] = [];
@@ -235,6 +251,8 @@ export function createProgram(): Command {
       // reason, terminal and nextStep in the output, not the exit status alone.
       const result = await api('POST', '/send', body, opts.entity ? { 'x-entity-id': opts.entity } : undefined) as Record<string, unknown>;
       print(result, !!opts.pretty);
+      const rateLine = describeConversion(result);
+      if (rateLine) console.error(rateLine);
       const status = String(result.status ?? '');
       const reason = String(result.reason ?? '');
       if (status === 'RECEIVED') {
@@ -1622,14 +1640,16 @@ export function createProgram(): Command {
     .description('Edit an existing registration\'s tax number and/or secondary identifiers (e.g. France\'s SIRET, Germany\'s Handelsregisternummer/Kleinunternehmer flag; Spain\'s es_tax_territory: mainland | canary_islands | both — Canary Islands IGIC invoices need it) in place')
     .option('--number <taxNumber>', 'New registration/VAT number (pass an empty string to clear it)')
     .option('--extra <json>', 'JSON object of secondary identifiers to merge in, e.g. \'{"fr_siret":"12345678901234"}\' or \'{"de_handelsregisternummer":"HRB 12345","de_kleinunternehmer":"true"}\' or \'{"es_tax_territory":"canary_islands"}\' — see docs for the full de_* key list')
+    .option('--exchange-rate-source <code>', 'Exchange-rate source for this registration: one of the permittedSources `clearvo requirements` lists for the country (currencyConversion), or "none" to clear it. Any other value is rejected with HTTP 400.')
     .option('--pretty', 'Pretty-print JSON output')
-    .action(async (id: string, opts: { number?: string; extra?: string; pretty?: boolean }) => {
-      if (opts.number === undefined && opts.extra === undefined) {
-        console.error('Error: provide --number and/or --extra');
+    .action(async (id: string, opts: { number?: string; extra?: string; exchangeRateSource?: string; pretty?: boolean }) => {
+      if (opts.number === undefined && opts.extra === undefined && opts.exchangeRateSource === undefined) {
+        console.error('Error: provide --number, --extra and/or --exchange-rate-source');
         process.exit(1);
       }
       const body: Record<string, unknown> = {};
       if (opts.number !== undefined) body.taxNumber = opts.number;
+      if (opts.exchangeRateSource !== undefined) body.exchangeRateSource = opts.exchangeRateSource === 'none' ? null : opts.exchangeRateSource;
       if (opts.extra !== undefined) {
         try {
           body.extraFields = JSON.parse(opts.extra);
@@ -1649,15 +1669,51 @@ export function createProgram(): Command {
     .requiredOption('--number <taxNumber>', 'The registration number issued by the authority')
     .option('--country <code>', 'ISO 3166-1 alpha-2 country code (not required for IOSS)')
     .option('--entity <entityId>', 'Entity to register (required for account-scoped keys)')
+    .option('--exchange-rate-source <code>', 'Exchange-rate source for this registration: one of the permittedSources `clearvo requirements` lists for the country (currencyConversion). Any other value is rejected with HTTP 400.')
     .option('--pretty', 'Pretty-print JSON output')
-    .action(async (opts: { type: string; number: string; country?: string; entity?: string; pretty?: boolean }) => {
+    .action(async (opts: { type: string; number: string; country?: string; entity?: string; exchangeRateSource?: string; pretty?: boolean }) => {
       const body: Record<string, string> = { type: opts.type.toUpperCase(), taxNumber: opts.number };
+      if (opts.exchangeRateSource) body.exchangeRateSource = opts.exchangeRateSource;
       if (opts.country) body.country = opts.country.toUpperCase();
       if (opts.entity) body.entityId = opts.entity;
       const result = await api('POST', '/tax/registrations', body);
       print(result, !!opts.pretty);
     });
   
+  // ── clearvo tax-settings ─────────────────────────────────────────────────────
+  // GET/PATCH /v1/tax/settings. Only the currency conversion mode has a flag here; every other setting is changed in the dashboard or via the API.
+  const taxSettings = program.command('tax-settings').description('Read and change the account tax settings');
+
+  taxSettings
+    .command('get')
+    .description('Read the account tax settings, including currencyConversion (automatic | off | supplied-rate-required)')
+    .option('--entity <entityId>', 'Entity to read (x-entity-id). Required for an account-level key.')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (opts: { entity?: string; pretty?: boolean }) => {
+      const result = await api('GET', '/tax/settings', undefined, opts.entity ? { 'x-entity-id': opts.entity } : undefined);
+      print(result, !!opts.pretty);
+    });
+
+  taxSettings
+    .command('set')
+    .description('Change the account tax settings (administrators only)')
+    .option('--currency-conversion <mode>', 'Whether Clearvo applies a published exchange rate when an invoice needs a currency conversion and carries no rate: automatic (default), off, supplied-rate-required (the invoice is stopped unless you supply the rate), or "default" to restore the default')
+    .option('--entity <entityId>', 'Entity to change (x-entity-id). Required for an account-level key.')
+    .option('--pretty', 'Pretty-print JSON output')
+    .action(async (opts: { currencyConversion?: string; entity?: string; pretty?: boolean }) => {
+      if (opts.currencyConversion === undefined) {
+        console.error('Error: provide --currency-conversion <automatic|off|supplied-rate-required|default>');
+        process.exit(1);
+      }
+      const mode = opts.currencyConversion;
+      if (!['automatic', 'off', 'supplied-rate-required', 'default'].includes(mode)) {
+        console.error('Error: --currency-conversion must be automatic, off, supplied-rate-required or default');
+        process.exit(1);
+      }
+      const result = await api('PATCH', '/tax/settings', { currencyConversion: mode === 'default' ? null : mode }, opts.entity ? { 'x-entity-id': opts.entity } : undefined);
+      print(result, !!opts.pretty);
+    });
+
   // ── clearvo fr credentials ───────────────────────────────────────────────────
   // France platform onboarding/status (POST/GET /v1/fr/credentials). No secret
   // is stored — this registers/reads back the entity's own French VAT number
