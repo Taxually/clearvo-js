@@ -907,7 +907,9 @@ export interface ListInvoicesParams {
   reason?: InvoiceReason;
   /** Filter on the buyer's decision: in_review, approved, partially_approved, disputed or refused. A regime's own native code (for example PAYMENT_SENT) is also accepted. */
   businessStatus?: CustomerResponseStatus | (string & {});
-  /** ISO 8601 timestamp — only invoices whose Clearvo-side created_at is strictly after this. A monotonic ingestion cursor, distinct from issueDate; most relevant for Mexico CFDIs given SAT's own multi-day publishing lag. */
+  /** Which side of the ledger: `inbound` for invoices addressed to you (Clearvo collects these itself for every country; there is nothing to poll or trigger). */
+  direction?: 'inbound' | 'outbound';
+  /** ISO 8601 timestamp; only invoices Clearvo received strictly after it. Store the greatest receivedAt you processed and pass it next time. Equals the `receivedAt` on each returned invoice; page with `afterId` / `nextCursor` until `nextCursor` is null. */
   receivedAfter?: string;
 }
 
@@ -951,7 +953,7 @@ export interface ReceivedInvoiceFields {
   validationOutcome?: ValidationOutcome | null;
   /** PEPPOL_AS4, DE_INBOUND_API/DASHBOARD/BULK/EMAIL, FR_INBOUND_API/DASHBOARD/BULK, FR_PLATFORM_INBOUND or SANDBOX_SIMULATION. */
   intakeChannel?: string;
-  /** When the platform received the document (not when it was stored). */
+  /** When Clearvo received the document; exactly the value `receivedAfter` filters on in GET /v1/invoices. */
   receivedAt?: string;
   validation?: InboundValidation | null;
   /** The supplier's own supporting documents (BG-24), listed only; the bytes are never included. */
@@ -4229,26 +4231,6 @@ export interface UpdateBusinessStatusResponse {
   /** The buyer's decision in the shared, regime-agnostic vocabulary (`status`), with the native value alongside. */
   customerResponse?: CustomerResponse | null;
   updatedAt: string;
-}
-
-// ── France inbound poll (Marosa interim bridge) ─────────────────────────────
-// Mirrors POST /v1/fr/inbound/poll's entity-API-key mode: resolves status on
-// this entity's own PENDING outbound submissions and discovers newly
-// RECEIVED inbound documents. DELIBERATELY TEMPORARY, part of the Marosa
-// interim bridge while Taxually's own DGFiP PA accreditation is pending —
-// see the clearvo-fr-marosa skill.
-
-export interface FrInboundPollResult {
-  entityId: string;
-  resolved: number;
-  newInvoices: number;
-  errors: string[];
-}
-
-export interface FrInboundPollResponse {
-  ok: boolean;
-  results: FrInboundPollResult[];
-  totalNewInvoices: number;
 }
 
 // ── Rules Engine (B7 propagation, docs/features/rules-engine/discovery.md) ──

@@ -605,11 +605,13 @@ export function createProgram(): Command {
     .option('--limit <n>', 'Results per page (default 25, max 100)')
     .option('--after-id <id>', 'Cursor: nextCursor from a previous response')
     .option('--before-id <id>', 'Cursor: prevCursor from a previous response')
-    .option('--received-after <iso>', 'Only invoices received after this ISO 8601 timestamp')
+    .option('--direction <direction>', 'inbound | outbound. Use inbound for invoices addressed to you; Clearvo collects them itself in every country')
+    .option('--received-after <iso>', 'ISO 8601 timestamp; only invoices Clearvo received strictly after it. Store the greatest receivedAt you processed and pass it next time.')
     .option('--entity <id>', 'Entity id (account-scoped keys only)')
     .option('--pretty', 'Pretty-print JSON output')
-    .action(async (opts: { status?: string; reason?: string; customerResponse?: string; country?: string; limit?: string; afterId?: string; beforeId?: string; receivedAfter?: string; entity?: string; pretty?: boolean }) => {
+    .action(async (opts: { status?: string; reason?: string; customerResponse?: string; country?: string; limit?: string; afterId?: string; beforeId?: string; direction?: string; receivedAfter?: string; entity?: string; pretty?: boolean }) => {
       const qs = new URLSearchParams();
+      if (opts.direction) qs.set('direction', opts.direction);
       if (opts.status) qs.set('status', opts.status);
       if (opts.reason) qs.set('reason', opts.reason);
       if (opts.customerResponse) qs.set('businessStatus', opts.customerResponse);
@@ -1704,22 +1706,6 @@ export function createProgram(): Command {
       print(result, !!opts.pretty);
     });
 
-  // clearvo fr inbound poll — manual trigger, part of the temporary Marosa
-  // interim bridge (see the clearvo-fr-marosa skill). Resolves status on this
-  // entity's own pending outbound submissions and discovers newly received
-  // inbound documents; the automatic poll already runs every 5 minutes, so
-  // this is only for when you don't want to wait for it.
-  const frInbound = fr.command('inbound').description('France inbound document polling (Marosa interim bridge)');
-  frInbound
-    .command('poll')
-    .description('Manually trigger a France inbound poll for this entity')
-    .option('--entity <entityId>', 'Entity to poll. Required for account-scoped keys; omit for entity-scoped keys.')
-    .option('--pretty', 'Pretty-print JSON output')
-    .action(async (opts: { entity?: string; pretty?: boolean }) => {
-      const result = await api('POST', '/fr/inbound/poll', {}, opts.entity ? { 'x-entity-id': opts.entity } : undefined);
-      print(result, !!opts.pretty);
-    });
-
   // ── clearvo ae appointment ───────────────────────────────────────────────────
   // UAE e-invoicing provider appointment (GET/POST /v1/ae/provider-appointment). The customer appoints
   // Taxually's accredited provider in their own EmaraTax account; `request` tells Clearvo they have.
@@ -1774,7 +1760,7 @@ export function createProgram(): Command {
 
 
   // Brazil NF-e receiving onboarding/status (POST/GET /v1/br/credentials,
-  // POST /v1/br/inbound/poll, GET /v1/br/sync-status, PATCH /v1/br/settings).
+  // GET /v1/br/sync-status, PATCH /v1/br/settings).
   // Mirrors the `fr` namespace's shape. Only A1 (PKCS#12) e-CNPJ certificates
   // are supported — A3 has no headless path and is refused server-side.
   const br = program.command('br').description('Brazil NF-e receiving onboarding/status');
@@ -1807,24 +1793,9 @@ export function createProgram(): Command {
       print(result, !!opts.pretty);
     });
 
-  // clearvo br inbound poll — manual trigger. Clearvo's own hourly sweep
-  // already does this; the shared SEFAZ 20/hour-per-CNPJ-root budget and the
-  // per-entity 60-minute cooldown both still apply and answer 429 before any
-  // real SEFAZ call is attempted.
-  const brInbound = br.command('inbound').description('Brazil Distribuição DFe inbound polling');
-  brInbound
-    .command('poll')
-    .description('Manually trigger a Distribuição DFe poll cycle for this entity')
-    .option('--entity <entityId>', 'Entity to poll. Required for account-scoped keys; omit for entity-scoped keys.')
-    .option('--pretty', 'Pretty-print JSON output')
-    .action(async (opts: { entity?: string; pretty?: boolean }) => {
-      const result = await api('POST', '/br/inbound/poll', {}, opts.entity ? { 'x-entity-id': opts.entity } : undefined);
-      print(result, !!opts.pretty);
-    });
-
   br
     .command('sync-status')
-    .description('Check the health of the Brazil Distribuição DFe poll job for an entity — pure DB read, never calls SEFAZ')
+    .description('Check the health of Clearvo\'s automatic Brazil Distribuição DFe collection for an entity (Clearvo collects automatically) — pure DB read, never calls SEFAZ')
     .option('--entity <entityId>', 'Entity to check. Required for account-scoped keys; omit for entity-scoped keys.')
     .option('--pretty', 'Pretty-print JSON output')
     .action(async (opts: { entity?: string; pretty?: boolean }) => {

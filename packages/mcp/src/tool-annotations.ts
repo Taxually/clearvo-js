@@ -7,8 +7,8 @@
 // Keep the two files in sync by hand; scripts/verify-tool-annotations.js fails
 // the build if any tool in this server's tools/list lacks an annotation.
 //
-// Differences from the hosted copy: get_br_credentials / poll_br_inbound are
-// stdio-only tool names (the hosted connector exposes trigger_br_poll instead).
+// Differences from the hosted copy: get_br_credentials is a
+// stdio-only tool name.
 //
 // Classification rules (from each tool's real HTTP verb, not its name):
 //   readOnlyHint    true : no state change on Clearvo (GET tools, plus the two
@@ -75,7 +75,7 @@ const DESTRUCTIVE = new Set<string>([
 
 const NON_IDEMPOTENT = new Set<string>([
   'calculate_tax', 'propose_manual_adjustment', 'create_client_tax_code', 'create_entity', 'upload_entity_logo',
-  'poll_fr_inbound', 'trigger_br_poll', 'poll_br_inbound', 'push_mx_cfdi', 'invite_team_member', 'create_exemption_certificate',
+  'push_mx_cfdi', 'invite_team_member', 'create_exemption_certificate',
   'create_fr_platform_connect_link',
   'upload_exemption_document', 'create_product', 'create_webhook', 'validate_tax_number', 'validate_tax_numbers_batch',
   'add_registration', 'run_reporting_batch_sweep', 'create_customer', 'create_supplier', 'create_bank_account', 'create_company_code',
@@ -96,7 +96,7 @@ const OPEN_WORLD = new Set<string>([
   // Data files and processing go to the filing processing partner.
   'upload_filing_data_file', 'replace_filing_data_file', 'delete_filing_data_file', 'process_filing_upload_month',
   'submit_invoice', 'submit_invoices_bulk', 'submit_invoices_bulk_async', 'validate_tax_number',
-  'validate_tax_numbers_batch', 'poll_fr_inbound', 'trigger_br_poll', 'poll_br_inbound', 'push_mx_cfdi', 'confirm_reporting_batch',
+  'validate_tax_numbers_batch', 'push_mx_cfdi', 'confirm_reporting_batch',
   'create_fr_platform_connect_link',
   'amend_sii_report', 'cancel_sii_report', 'update_business_status', 'update_invoice_business_status',
   'retry_invoice_with_master_data', 'rerun_invoice', 'rerun_invoices',
