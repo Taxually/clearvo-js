@@ -6,6 +6,17 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 **2026-11-10 release: `@clearvo/sdk` 0.7.0, `@clearvo/mcp` 0.8.0, `@clearvo/cli` 0.7.0** (previous npm versions: 0.6.0, 0.7.0, 0.6.0). One combined minor release of the "Unreleased" blocks below (fix an invoice with one call, opt-in platform rules, retry with master data, country coverage list); all of their backend changes are live in production. **Type-level breaking change:** `seller` is removed from `TaxCalculateRequest` (SDK) and the `calculate_tax` input schema (MCP); send `supplier` instead.
 
+## Unreleased — incoming invoices have one retrieval route; the poll surfaces are removed (publish after the backend PR is live)
+
+Clearvo collects inbound invoices itself in every country. There is one way to retrieve them: `GET /v1/invoices?direction=inbound&receivedAfter=<ISO timestamp>` (page with `after_id` / `nextCursor`), or the `invoice.received` webhook. Store the greatest `receivedAt` you processed and pass it next time; `receivedAt` on each invoice is exactly what `receivedAfter` filters on.
+
+- SDK: removed `pollFrInbound` and the `FrInboundPollResult` / `FrInboundPollResponse` types. `ListInvoicesParams` gains `direction`; `receivedAfter` is documented as the inbound cursor.
+- MCP: removed `poll_fr_inbound` and `poll_br_inbound`. `list_invoices` gains `direction`; `receivedAfter` and pagination wording updated. `get_br_sync_status` now says Clearvo collects automatically.
+- CLI: removed `clearvo fr inbound poll` and `clearvo br inbound poll`. `clearvo invoices list` gains `--direction`; `--received-after` wording updated.
+- Kept: credential tools, `push_mx_cfdi`, `get_mx_sync_status`, `get_br_sync_status`, inbound email address, receive and bulk-receive.
+- Breaking (pre-1.0 minor): the removed methods, tools and commands have no replacement other than the list call above. The server routes stay live for now.
+- npm release needs: minor bump `@clearvo/sdk` 0.16.0, `@clearvo/mcp` 0.17.0, `@clearvo/cli` 0.16.0 (they also carry the Unreleased patch blocks below); publish runs from CI after the backend release. Not published.
+
 ## Unreleased — a blank tax_code on a bulk CSV row is classified, not defaulted (publish after the backend PR is live)
 
 A blank `tax_code` cell in a bulk CSV upload no longer becomes the default code `S`. It stays blank and the platform classifies the line from the stated rate/tax amount and the invoice facts, exactly as `POST /v1/send` does for a line with no code. A code you do give must still be one of your own tax codes.

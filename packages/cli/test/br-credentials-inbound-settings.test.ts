@@ -1,7 +1,7 @@
-// Coverage for `clearvo br credentials set/get`, `clearvo br inbound poll`,
+// Coverage for `clearvo br credentials set/get`, 
 // `clearvo br sync-status`, and `clearvo br settings update` argument parsing
 // (Brazil NF-e receiving, Phase 1 + 1.5 — mirrors fr-credentials.test.ts /
-// fr-business-status-inbound-poll.test.ts's shape and fresh-program-per-test
+// fr-business-status.test.ts's shape and fresh-program-per-test
 // convention: Commander does not reset a previously-parsed option across
 // repeated parseAsync() calls on one instance).
 
@@ -127,7 +127,7 @@ describe('clearvo br credentials', () => {
   });
 });
 
-describe('clearvo br inbound poll / sync-status / settings update', () => {
+describe('clearvo br sync-status / settings update', () => {
   const originalFetch = global.fetch;
   const originalApiKey = process.env.CLEARVO_API_KEY;
   const originalBaseUrl = process.env.CLEARVO_BASE_URL;
@@ -141,19 +141,6 @@ describe('clearvo br inbound poll / sync-status / settings update', () => {
     global.fetch = originalFetch;
     if (originalApiKey === undefined) delete process.env.CLEARVO_API_KEY; else process.env.CLEARVO_API_KEY = originalApiKey;
     if (originalBaseUrl === undefined) delete process.env.CLEARVO_BASE_URL; else process.env.CLEARVO_BASE_URL = originalBaseUrl;
-  });
-
-  it('"br inbound poll --entity <id>" POSTs an empty body to /br/inbound/poll with x-entity-id', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true, entitiesPolled: 1, results: [] }) });
-    global.fetch = fetchMock as unknown as typeof fetch;
-
-    await findBrCommand(createProgram(), ['inbound', 'poll']).parseAsync(['--entity', 'ent-1'], { from: 'user' });
-
-    const [url, opts] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://x/v1/br/inbound/poll');
-    expect(opts.method).toBe('POST');
-    expect(opts.headers['x-entity-id']).toBe('ent-1');
-    expect(JSON.parse(opts.body as string)).toEqual({});
   });
 
   it('"br sync-status --entity <id>" issues a GET to /br/sync-status', async () => {

@@ -1637,20 +1637,6 @@ const BASE_TOOLS = [
     },
   },
   {
-    name: 'poll_fr_inbound',
-    description:
-      'Manually trigger a France inbound poll for this entity: resolve status on your own pending outbound ' +
-      'submissions, and discover newly received inbound documents into your inbox. Only ever needed if you ' +
-      'don\'t want to wait for the automatic every-5-minute poll. Requires set_fr_credentials to already show ' +
-      'the einvoicing capability active (get_fr_credentials to check) — otherwise there is nothing to poll.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        entityId: { type: 'string', description: 'Entity to poll. Required for account-scoped keys; omit for entity-scoped keys.' },
-      },
-    },
-  },
-  {
     name: 'list_invoice_attachments',
     description:
       'List the supporting files sent with an invoice you issued (attachments[] on submit_invoice) or received: reference, fileName, description, mimeType, sizeBytes, sha256, externalUrl, ' +
@@ -1893,27 +1879,9 @@ const BASE_TOOLS = [
     },
   },
   {
-    name: 'poll_br_inbound',
-    description:
-      'Manually trigger a Distribuição DFe poll cycle for this entity — Clearvo\'s hourly automated sweep already ' +
-      'does this; use this only when you need it sooner. Rate-limited to once per 60 minutes per entity (a ' +
-      'second manual call inside that window gets 429). Independently of that per-entity cooldown, the shared ' +
-      'SEFAZ rate budget for the certificate\'s own CNPJ root (20 queries/hour, shared across every entity on ' +
-      'that root) may already be parked (a recent "no new documents" response) or held (three consecutive ' +
-      'rate-limit responses — an administrator must release the hold) — either case also answers 429, before any ' +
-      'real SEFAZ call is attempted.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        entityId: { type: 'string', description: 'Entity to poll. Required for account-scoped keys; omit for entity-scoped keys.' },
-      },
-      required: [],
-    },
-  },
-  {
     name: 'get_br_sync_status',
     description:
-      'Check the health of the Brazil Distribuição DFe poll job for an entity: when it last ran, when it last ' +
+      'Check the health of Clearvo\'s automatic Brazil Distribuição DFe collection for an entity (Clearvo collects received invoices itself; nothing for you to trigger): when it last ran, when it last ' +
       'succeeded, and any error. Pure DB read — never calls SEFAZ itself. status is "not_started" until a real ' +
       'homologação (test-environment) run has verified this entity\'s credential end-to-end — before that, no ' +
       'manifestation is registered and no document is collected, though the underlying statutory deadlines are ' +
@@ -2009,7 +1977,8 @@ const BASE_TOOLS = [
       'NOT_VALIDATED), validation (what was checked against which rule set and version, with error/warning counts and a summary; ' +
       'the findings are on get_invoice), attachments (the supplier\'s supporting documents, listed only, never the bytes), ' +
       'rendition (original | generated | none: how the PDF read answers; every received document in any country has a PDF, the generated one being a readable copy of the received e-invoice whose XML is the legal record) and supersededBy. ' +
-      'Paginate using the nextCursor / prevCursor values returned in each response: pass nextCursor as after_id to advance forward.',
+      'Paginate using the nextCursor / prevCursor values returned in each response: pass nextCursor as after_id to advance forward. ' +
+      'To retrieve incoming invoices, call with direction=inbound and receivedAfter=<the greatest receivedAt you have processed>; Clearvo collects inbound invoices itself in every country, and the invoice.received webhook is the push alternative.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -2031,7 +2000,8 @@ const BASE_TOOLS = [
         limit:     { type: 'number', description: 'Results per page (default 25, max 100)' },
         after_id:  { type: 'string', description: 'Return invoices submitted before this invoice ID (use nextCursor from a previous response)' },
         before_id: { type: 'string', description: 'Return invoices submitted after this invoice ID (use prevCursor from a previous response)' },
-        receivedAfter: { type: 'string', description: 'ISO 8601 timestamp — only invoices whose Clearvo-side received/created timestamp is strictly after this. A monotonic "what\'s new since I last checked" cursor, distinct from issueDate — most relevant for Mexico CFDIs, where SAT can publish a document days after its own issue date.' },
+        direction: { type: 'string', enum: ['inbound', 'outbound'], description: 'inbound = invoices addressed to you. Clearvo collects these itself in every country; there is nothing to poll or trigger.' },
+        receivedAfter: { type: 'string', description: 'ISO 8601 timestamp; only invoices Clearvo received strictly after it. Store the greatest receivedAt you processed and pass it next time. Equals the receivedAt on each returned invoice; page with after_id / nextCursor until nextCursor is null.' },
       },
     },
   },
@@ -4871,11 +4841,6 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
       return callApi('POST', '/ae/provider-appointment/request', {}, entityId ? { 'x-entity-id': String(entityId) } : undefined);
     }
 
-    case 'poll_fr_inbound': {
-      const { entityId } = args as { entityId?: string };
-      return callApi('POST', '/fr/inbound/poll', {}, entityId ? { 'x-entity-id': String(entityId) } : undefined);
-    }
-
     case 'fix_invoice': {
       const { id, entityId, ...body } = args as { id: string; entityId?: string; fields: Record<string, unknown>; clear?: string[]; dryRun?: boolean; confirmationToken?: string };
       return callApi('POST', `/invoices/${encodeURIComponent(id)}/fix`, body, entityId ? { 'x-entity-id': String(entityId) } : undefined);
@@ -4919,11 +4884,6 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
     case 'get_br_credentials': {
       const { entityId } = args as { entityId?: string };
       return callApi('GET', '/br/credentials', undefined, entityId ? { 'x-entity-id': String(entityId) } : undefined);
-    }
-
-    case 'poll_br_inbound': {
-      const { entityId } = args as { entityId?: string };
-      return callApi('POST', '/br/inbound/poll', {}, entityId ? { 'x-entity-id': String(entityId) } : undefined);
     }
 
     case 'get_br_sync_status': {
@@ -4989,6 +4949,7 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
       if (args.limit)     qs.set('limit',     String(args.limit));
       if (args.after_id)  qs.set('after_id',  args.after_id  as string);
       if (args.before_id) qs.set('before_id', args.before_id as string);
+      if (args.direction) qs.set('direction', args.direction as string);
       if (args.receivedAfter) qs.set('receivedAfter', args.receivedAfter as string);
       const q = qs.toString();
       return callApi('GET', `/invoices${q ? `?${q}` : ''}`);

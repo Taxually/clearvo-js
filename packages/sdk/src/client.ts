@@ -154,7 +154,6 @@ import type {
   ItProfileResponse,
   UpdateBusinessStatusInput,
   UpdateBusinessStatusResponse,
-  FrInboundPollResponse,
   SubmitInvoicesBulkInput,
   SubmitInvoicesBulkAsyncInput,
   SubmitInvoicesBulkResponse,
@@ -396,6 +395,7 @@ export class ClearvoClient {
     if (params.status)           qs.set('status',    params.status);
     if (params.reason)           qs.set('reason',    params.reason);
     if (params.businessStatus)   qs.set('businessStatus', params.businessStatus);
+    if (params.direction)        qs.set('direction', params.direction);
     if (params.receivedAfter)    qs.set('receivedAfter', params.receivedAfter);
     const q = qs.toString();
     return this.request('GET', `/invoices${q ? `?${q}` : ''}`);
@@ -1388,15 +1388,6 @@ export class ClearvoClient {
       body,
       entityId ? { 'x-entity-id': entityId } : undefined
     );
-  }
-
-  // ── France inbound poll (Marosa interim bridge) ──────────────────────────
-  // Manual, entity-API-key trigger — resolves this entity's own pending
-  // outbound submissions and discovers newly received inbound documents.
-  // DELIBERATELY TEMPORARY; see the clearvo-fr-marosa skill.
-
-  pollFrInbound(entityId?: string): Promise<FrInboundPollResponse> {
-    return this.request('POST', '/fr/inbound/poll', {}, entityId ? { 'x-entity-id': entityId } : undefined);
   }
 
   // ── Rules Engine (B7 propagation) ─────────────────────────────────────────

@@ -1,4 +1,4 @@
-// Coverage for `clearvo business-status <id>` and `clearvo fr inbound poll`
+// Coverage for `clearvo business-status <id>` 
 // argument parsing (code review 2026-09-22, fr-credentials-api: these two
 // backend endpoints pre-dated `fr credentials set`/`get` but never got
 // MCP/SDK/CLI parity). Drives the real Commander commands defined in
@@ -15,16 +15,6 @@ function findBusinessStatusCommand(program: Command): Command {
   const cmd = program.commands.find((c) => c.name() === 'business-status');
   if (!cmd) throw new Error('expected a top-level "business-status" command');
   return cmd;
-}
-
-function findFrInboundPollCommand(program: Command): Command {
-  const fr = program.commands.find((c) => c.name() === 'fr');
-  if (!fr) throw new Error('expected a top-level "fr" command');
-  const inbound = fr.commands.find((c) => c.name() === 'inbound');
-  if (!inbound) throw new Error('expected an "fr inbound" subcommand');
-  const poll = inbound.commands.find((c) => c.name() === 'poll');
-  if (!poll) throw new Error('expected an "fr inbound poll" subcommand');
-  return poll;
 }
 
 describe('clearvo business-status', () => {
@@ -112,56 +102,5 @@ describe('clearvo business-status', () => {
 
     expect(logSpy).toHaveBeenCalledTimes(1);
     expect(logSpy.mock.calls[0][0]).toContain('\n');
-  });
-});
-
-describe('clearvo fr inbound poll', () => {
-  const originalFetch = global.fetch;
-  const originalApiKey = process.env.CLEARVO_API_KEY;
-  const originalBaseUrl = process.env.CLEARVO_BASE_URL;
-
-  beforeEach(() => {
-    process.env.CLEARVO_API_KEY = 'csk_live_testkey';
-    process.env.CLEARVO_BASE_URL = 'http://x/v1';
-  });
-
-  afterEach(() => {
-    global.fetch = originalFetch;
-    if (originalApiKey === undefined) delete process.env.CLEARVO_API_KEY; else process.env.CLEARVO_API_KEY = originalApiKey;
-    if (originalBaseUrl === undefined) delete process.env.CLEARVO_BASE_URL; else process.env.CLEARVO_BASE_URL = originalBaseUrl;
-  });
-
-  it('registers only an optional --entity option', () => {
-    const cmd = findFrInboundPollCommand(createProgram());
-    const optionNames = cmd.options.map((o) => o.long);
-    expect(optionNames).toContain('--entity');
-    expect(cmd.options.find((o) => o.long === '--entity')!.mandatory).toBe(false);
-  });
-
-  it('"--entity <id>" POSTs an empty body to /fr/inbound/poll with the x-entity-id header', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ ok: true, results: [], totalNewInvoices: 0 }),
-    });
-    global.fetch = fetchMock as unknown as typeof fetch;
-
-    await findFrInboundPollCommand(createProgram()).parseAsync(['--entity', 'ent-1'], { from: 'user' });
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, opts] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://x/v1/fr/inbound/poll');
-    expect(opts.method).toBe('POST');
-    expect(opts.headers['x-entity-id']).toBe('ent-1');
-    expect(JSON.parse(opts.body as string)).toEqual({});
-  });
-
-  it('(no --entity) omits the x-entity-id header', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true, results: [], totalNewInvoices: 0 }) });
-    global.fetch = fetchMock as unknown as typeof fetch;
-
-    await findFrInboundPollCommand(createProgram()).parseAsync([], { from: 'user' });
-
-    const [, opts] = fetchMock.mock.calls[0];
-    expect(opts.headers['x-entity-id']).toBeUndefined();
   });
 });

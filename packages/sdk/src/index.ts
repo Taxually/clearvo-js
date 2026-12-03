@@ -295,8 +295,6 @@ export type {
   VoidInvoicesResponse,
   VoidBatchResponse,
   UpdateBusinessStatusResponse,
-  FrInboundPollResult,
-  FrInboundPollResponse,
   RuleDomain,
   RuleRecordType,
   RuleKind,
