@@ -100,6 +100,7 @@ import type {
   ListTaxCalculationsParams,
   ListCalculationRequestsParams,
   ListCalculationRequestsResponse,
+  TaxCalculationJurisdictionSummaryResponse,
   ListTaxCalculationsResponse,
   ListReportingObligationsResponse,
   UpdateReportingObligationsInput,
@@ -872,6 +873,15 @@ export class ClearvoClient {
     for (const [k, v] of Object.entries(params)) if (v !== undefined) qs.set(k, String(v));
     const q = qs.toString();
     return this.request('GET', `/tax/calculation-ledger${q ? `?${q}` : ''}`);
+  }
+
+  /**
+   * Totals of the entity's sale calculations per jurisdiction (country, US state or other region) and currency for
+   * one calendar month (`YYYY-MM`), to check a return without exporting and summing the transactions. Totals are per
+   * currency, never added across currencies. 422 for a bad month.
+   */
+  getTaxCalculationSummary(month: string): Promise<TaxCalculationJurisdictionSummaryResponse> {
+    return this.request('GET', `/tax/calculations/summary?month=${encodeURIComponent(month)}`);
   }
 
   listTaxCalculations(params: ListTaxCalculationsParams = {}): Promise<ListTaxCalculationsResponse> {

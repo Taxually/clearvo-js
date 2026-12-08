@@ -35,7 +35,7 @@ const READ_ONLY = new Set<string>([
   'get_client_tax_code_options', 'get_client_tax_code_exemption_reason_options', 'list_tax_codes', 'list_entities',
   'get_it_profile', 'get_fr_credentials', 'get_ae_provider_appointment', 'get_br_credentials', 'get_mx_sync_status', 'get_br_sync_status', 'get_requirements', 'list_country_coverage',
   'list_invoices', 'get_invoice', 'list_invoice_attachments', 'list_products', 'list_webhooks', 'list_registrations',
-  'get_registration_field_definitions', 'get_entity_fact_definitions', 'list_tax_calculations', 'list_calculation_requests', 'get_query_fields',
+  'get_registration_field_definitions', 'get_entity_fact_definitions', 'list_tax_calculations', 'list_calculation_requests', 'summarize_tax_calculations_by_jurisdiction', 'get_query_fields',
   'get_setup_status', 'get_tax_settings', 'get_reporting_obligations', 'list_reporting_batches', 'list_customers', 'list_customer_reference_types', 'list_exemption_certificates',
   'list_suppliers', 'list_bank_accounts', 'list_company_codes', 'get_sii_reconciliation', 'get_inbound_batch',
   'get_inbound_email_address', 'get_bulk_upload_status', 'get_tax_number_batch_job', 'list_mandate_transactions', 'list_bulk_upload_errors',
