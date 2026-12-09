@@ -2755,6 +2755,39 @@ export interface ListCalculationRequestsResponse {
   groups?: Array<Record<string, unknown>>;
 }
 
+/** One jurisdiction and currency bucket of GET /tax/calculations/summary. */
+export interface TaxCalculationSummaryRow {
+  country: string;
+  countryName: string | null;
+  /** Region code (US state, province), null when the jurisdiction has none. */
+  region: string | null;
+  regionName: string | null;
+  currency: string;
+  count: number;
+  /** Total sales before tax. */
+  totalAmount: number;
+  totalTax: number;
+  /** Total including tax. */
+  totalGross: number;
+}
+
+/** Per-currency total; currencies are never added together. */
+export interface TaxCalculationSummaryTotal {
+  currency: string;
+  count: number;
+  totalAmount: number;
+  totalTax: number;
+  totalGross: number;
+}
+
+export interface TaxCalculationJurisdictionSummaryResponse {
+  month: string;
+  from: string;
+  to: string;
+  rows: TaxCalculationSummaryRow[];
+  totals: TaxCalculationSummaryTotal[];
+}
+
 // ── Tax Reporting obligations ────────────────────────────────────────────────
 
 /** Customer-toggleable reporting regimes surfaced by GET /tax/reporting-obligations. */

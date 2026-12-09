@@ -2957,6 +2957,20 @@ const BASE_TOOLS = [
     },
   },
   {
+    name: 'summarize_tax_calculations_by_jurisdiction',
+    description:
+      'Totals of the entity\'s sale calculations per jurisdiction (US state or other region) for one calendar month, to check a tax return against Clearvo\'s numbers without exporting and summing the transactions. ' +
+      'Each row has the country, region, currency, number of calculations, total amount before tax, total tax and total including tax; totals are given per currency (currencies are never added together). ' +
+      'Same sales the Transactions page lists and exports for that month, bucketed by the transaction date.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        month: { type: 'string', description: 'Calendar month, YYYY-MM (e.g. 2026-11)' },
+      },
+      required: ['month'],
+    },
+  },
+  {
     name: 'list_calculation_requests',
     description:
       'List the calculation request ledger for the key\'s entity: one row per tax-calculation request, INCLUDING commit=false quotes and rejected requests (4xx/422 with an error code). ' +
@@ -5205,6 +5219,11 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
       if (args.page)     qs.set('page',     String(args.page));
       const q = qs.toString();
       return callApi('GET', `/tax/calculate${q ? `?${q}` : ''}`);
+    }
+
+    case 'summarize_tax_calculations_by_jurisdiction': {
+      const { month } = args as { month: string };
+      return callApi('GET', `/tax/calculations/summary?month=${encodeURIComponent(month)}`);
     }
 
     case 'list_calculation_requests': {

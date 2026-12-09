@@ -2110,6 +2110,32 @@ export function createProgram(): Command {
     });
 
   calculations
+    .command('summary')
+    .description('Monthly totals of sale calculations per jurisdiction (US state or other region) and currency, to check a return against Clearvo')
+    .requiredOption('--month <YYYY-MM>', 'Calendar month, e.g. 2026-11')
+    .option('--entity <entityId>', 'Entity (organisation keys)')
+    .option('--json', 'Print the raw JSON response instead of a table')
+    .option('--pretty', 'Pretty-print JSON output (with --json)')
+    .action(async (opts: { month: string; entity?: string; json?: boolean; pretty?: boolean }) => {
+      const result = await api('GET', `/tax/calculations/summary?month=${encodeURIComponent(opts.month)}`, undefined, opts.entity ? { 'x-entity-id': opts.entity } : undefined) as {
+        rows?: Array<{ country: string; region: string | null; regionName: string | null; countryName: string | null; currency: string; count: number; totalAmount: number; totalTax: number; totalGross: number }>;
+        totals?: Array<{ currency: string; count: number; totalAmount: number; totalTax: number; totalGross: number }>;
+      };
+      if (opts.json) { print(result, !!opts.pretty); return; }
+      const cols = ['Jurisdiction', 'Currency', 'Count', 'Sales before tax', 'Tax', 'Total incl. tax'];
+      const data: string[][] = (result.rows ?? []).map((r) => [
+        r.region ? `${r.country}-${r.region}${r.regionName ? ` ${r.regionName}` : ''}` : `${r.country}${r.countryName ? ` ${r.countryName}` : ''}`,
+        r.currency, String(r.count), r.totalAmount.toFixed(2), r.totalTax.toFixed(2), r.totalGross.toFixed(2),
+      ]);
+      for (const t of result.totals ?? []) {
+        data.push([`TOTAL`, t.currency, String(t.count), t.totalAmount.toFixed(2), t.totalTax.toFixed(2), t.totalGross.toFixed(2)]);
+      }
+      const widths = cols.map((c, i) => Math.max(c.length, ...data.map((d) => d[i].length)));
+      const line = (cells: string[]) => cells.map((c, i) => (i < 2 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join('  ');
+      console.log([line(cols), ...data.map(line)].join('\n'));
+    });
+
+  calculations
     .command('requests')
     .description('List the calculation request ledger: every calculation request incl. commit=false quotes and rejections, with quote-to-final links')
     .option('--committed <bool>', 'true = committed only, false = quotes only')

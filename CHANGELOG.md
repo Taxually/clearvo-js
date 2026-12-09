@@ -6,6 +6,15 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 **2026-11-10 release: `@clearvo/sdk` 0.7.0, `@clearvo/mcp` 0.8.0, `@clearvo/cli` 0.7.0** (previous npm versions: 0.6.0, 0.7.0, 0.6.0). One combined minor release of the "Unreleased" blocks below (fix an invoice with one call, opt-in platform rules, retry with master data, country coverage list); all of their backend changes are live in production. **Type-level breaking change:** `seller` is removed from `TaxCalculateRequest` (SDK) and the `calculate_tax` input schema (MCP); send `supplier` instead.
 
+## Unreleased — monthly per-state tax summary (publish after the backend PR is live)
+
+`GET /v1/tax/calculations/summary?month=YYYY-MM` returns the entity's sale calculations for one calendar month totalled per country, region (US state) and currency: count, sales before tax, tax and total including tax, plus a total per currency (currencies are never added together). It lets you check a tax return against Clearvo without exporting and summing the transactions.
+
+- SDK: `getTaxCalculationSummary(month)` and the `TaxCalculationJurisdictionSummaryResponse`, `TaxCalculationSummaryRow` and `TaxCalculationSummaryTotal` types.
+- MCP: new read-only tool `summarize_tax_calculations_by_jurisdiction` (input `month`).
+- CLI: `clearvo calculations summary --month 2026-11` prints a table; `--json` prints the raw response.
+- npm release needs: minor bump `@clearvo/sdk` 0.17.0, `@clearvo/mcp` 0.18.0, `@clearvo/cli` 0.17.0 (on npm today: 0.16.0, 0.17.0, 0.16.0); publish runs from CI after the backend release. Not published.
+
 ## Unreleased — incoming invoices have one retrieval route; the poll surfaces are removed (publish after the backend PR is live)
 
 Clearvo collects inbound invoices itself in every country. There is one way to retrieve them: `GET /v1/invoices?direction=inbound&receivedAfter=<ISO timestamp>` (page with `after_id` / `nextCursor`), or the `invoice.received` webhook. Store the greatest `receivedAt` you processed and pass it next time; `receivedAt` on each invoice is exactly what `receivedAfter` filters on.
