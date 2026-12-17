@@ -621,8 +621,8 @@ const BASE_TOOLS = [
       'IGIC line without it is stored with the error VERIFACTU_TAX_TERRITORY_REQUIRED. An original invoice with no customer.taxId and a ' +
       'total up to EUR 400 is issued as a simplified invoice (F2, customer.name optional); above EUR 3,000 it needs ' +
       'countrySpecific.es.noRecipientIdentification or countrySpecific.es.numRegistroAcuerdoFacturacion. A buyer with ' +
-      'a passport or residence document needs countrySpecific.es.customerIdType. VeriFactu applies from 2027-01-01 ' +
-      '(corporate-tax payers) and 2027-07-01 (everyone else); sandbox invoices must be dated on or after 2027-01-01. ' +
+      'a passport or residence document needs countrySpecific.es.customerIdType. VeriFactu applies from 2028-10-06 ' +
+      '(Royal Decree-law 43/2026, provisional) and is not currently switched on in Clearvo, so a Spanish invoice does not generate a VeriFactu record today. ' +
       'Set countrySpecific.peppol.selfBilling=true for a self-billed invoice (you, the customer, ' +
       'issuing on the real seller\'s behalf): supplier then identifies that real seller (required; ' +
       'supplierRef resolves a saved one) and customer becomes your OWN entity\'s identity instead ' +
