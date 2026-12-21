@@ -919,6 +919,9 @@ export class ClearvoClient {
    * submissionMode 'immediate' | 'batch_auto' | 'batch_review'; fr_ereporting accepts 'batch_review' | 'batch_auto'
    * (a batch_auto period you have not confirmed is sent the day before its filing deadline). Default 'batch_review'. Disabling es_sii while a batch is open / ready_for_review /
    * overdue is refused 409 OBLIGATION_HAS_PENDING_BATCH unless `force: true`.
+   * `reconcileBaseToVatReturn` (fr_ereporting only, default false; RECONCILE_BASE_FR_ONLY 400 for any other regime)
+   * reports each daily line's taxable base as VAT / rate, matching the VAT return; tax amounts never change. For an
+   * already-enabled regime send it together with its current `enabled`, `effectiveFrom` and `vatRegime`.
    */
   updateReportingObligations(input: UpdateReportingObligationsInput): Promise<UpdateReportingObligationsResponse> {
     return this.request('PATCH', '/tax/reporting-obligations', input);
