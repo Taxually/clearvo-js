@@ -920,7 +920,7 @@ export class ClearvoClient {
    * (a batch_auto period you have not confirmed is sent the day before its filing deadline). Default 'batch_review'. Disabling es_sii while a batch is open / ready_for_review /
    * overdue is refused 409 OBLIGATION_HAS_PENDING_BATCH unless `force: true`.
    * `reconcileBaseToVatReturn` (fr_ereporting only, default false; RECONCILE_BASE_FR_ONLY 400 for any other regime)
-   * reports each daily line's taxable base as VAT / rate, matching the VAT return; tax amounts never change. For an
+   * switches on the rounding adjustment: each daily line's taxable base gets a small adjustment so it matches its VAT amount at the rate (VAT / rate); tax amounts never change. For an
    * already-enabled regime send it together with its current `enabled`, `effectiveFrom` and `vatRegime`.
    */
   updateReportingObligations(input: UpdateReportingObligationsInput): Promise<UpdateReportingObligationsResponse> {
