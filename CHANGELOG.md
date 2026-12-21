@@ -6,6 +6,15 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 **2026-11-10 release: `@clearvo/sdk` 0.7.0, `@clearvo/mcp` 0.8.0, `@clearvo/cli` 0.7.0** (previous npm versions: 0.6.0, 0.7.0, 0.6.0). One combined minor release of the "Unreleased" blocks below (fix an invoice with one call, opt-in platform rules, retry with master data, country coverage list); all of their backend changes are live in production. **Type-level breaking change:** `seller` is removed from `TaxCalculateRequest` (SDK) and the `calculate_tax` input schema (MCP); send `supplier` instead.
 
+## Unreleased — France e-reporting rounding adjustment wording (docs-only patch)
+
+The setting `reconcileBaseToVatReturn` is unchanged (same name, same behaviour). Its descriptions now call it what it is, a rounding adjustment that makes each daily line's taxable base match its VAT amount at the applicable rate, instead of a reconciliation to the VAT return.
+
+- SDK: doc comments on `reconcileBaseToVatReturn`, `roundingAdjustment`, `sentTaxableBase`, `ReportingAggregateRounding` and `updateReportingObligations`. No type or runtime change.
+- MCP: `get_reporting_obligations`, `update_reporting_obligations` and `list_reporting_batches` tool text.
+- CLI: not needed, no change.
+- npm release needs: patch bump `@clearvo/sdk` 0.18.1 and `@clearvo/mcp` 0.19.1 (on npm today: 0.18.0, 0.19.0); publish runs from CI after merge. Not published.
+
 ## Unreleased — France e-reporting rounding adjustment (publish after the backend PR is live)
 
 A new per-entity setting, `reconcileBaseToVatReturn` (France e-reporting only, off by default), reports each daily B2C aggregate line with the taxable base the VAT return derives (VAT divided by the rate, rounded) so the e-reporting base reconciles to the return. Tax amounts and transactions never change.

@@ -2865,9 +2865,9 @@ export interface ReportingObligation {
   /** fr_ereporting only: the valid `vatRegime` values; [] for every other regime. */
   vatRegimeOptions?: string[];
   /**
-   * fr_ereporting only: true when each daily B2C aggregate line is reported with the taxable base the VAT
-   * return derives (VAT / rate, rounded). Tax amounts and transactions are never changed. false by default;
-   * null for every other regime.
+   * fr_ereporting only: true when the rounding adjustment is on, so each daily B2C aggregate line's taxable base
+   * gets a small adjustment to match its VAT amount at the rate (VAT / rate, rounded). Tax amounts and
+   * transactions are never changed. false by default; null for every other regime.
    */
   reconcileBaseToVatReturn: boolean | null;
 }
@@ -2904,8 +2904,8 @@ export type ReportingObligationPatch =
       /** fr_ereporting: required to enable it — the entity's French VAT filing regime (see `vatRegimeOptions`). */
       vatRegime?: string;
       /**
-       * fr_ereporting only (RECONCILE_BASE_FR_ONLY 400 for any other regime). true reports each daily line's
-       * taxable base as VAT / rate rounded, matching the VAT return; the tax amount is untouched. Default false.
+       * fr_ereporting only (RECONCILE_BASE_FR_ONLY 400 for any other regime). true switches on the rounding
+       * adjustment: each daily line's taxable base gets a small adjustment so it matches its VAT amount at the rate; the tax amount is untouched. Default false.
        * For an already-enabled regime send it together with the current `enabled`, `effectiveFrom` and `vatRegime`.
        */
       reconcileBaseToVatReturn?: boolean;
@@ -3052,16 +3052,16 @@ export interface ReportingAggregateB2cLine {
   frTransactionType: string;
   supplyKind?: string | null;
   typeLabel: string;
-  /** The REPORTED base: with `reconcileBaseToVatReturn` on, `sentTaxableBase` + `roundingAdjustment`. */
+  /** The REPORTED base: with the rounding adjustment on, `sentTaxableBase` + `roundingAdjustment`. */
   taxableBase: number;
   taxAmount: number;
-  /** Present only when `reconcileBaseToVatReturn` is on: the base the client sent. */
+  /** Present only when the rounding adjustment is on: the base the client sent. */
   sentTaxableBase?: number;
-  /** Present only when `reconcileBaseToVatReturn` is on: reported minus sent base (0 when none was needed). */
+  /** Present only when the rounding adjustment is on: reported minus sent base (0 when none was needed). */
   roundingAdjustment?: number;
 }
 
-/** Totals of the rounding adjustment per currency; present on a batch only when `reconcileBaseToVatReturn` is on. */
+/** Totals of the rounding adjustment per currency; present on a batch only when the rounding adjustment is on. */
 export interface ReportingAggregateRounding {
   byCurrency: Array<{ currency: string; totalAdjustment: number; daysAdjusted: number }>;
 }
@@ -3083,7 +3083,7 @@ export interface ReportingAggregateCrossBorderLine {
 
 /** Totals and drilldown of a France e-reporting batch (null on a Spain SII batch, which lists `records`). */
 export interface ReportingBatchAggregate {
-  /** null unless the entity reconciles its reported base to the VAT return. */
+  /** null unless the entity has the rounding adjustment on. */
   rounding: ReportingAggregateRounding | null;
   byCurrency: Array<{ currency: string; taxableBase: number; taxAmount: number }>;
   byRateAndType: Array<{ frTransactionType: string; typeLabel: string; taxRate: number | null; currency: string; taxableBase: number; taxAmount: number }>;
