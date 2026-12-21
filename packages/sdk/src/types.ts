@@ -2860,6 +2860,16 @@ export interface ReportingObligation {
   openBatch: boolean;
   /** Non-null exactly when openBatch is true — a mode change won't affect the running batch. */
   modeChangeNotice: string | null;
+  /** fr_ereporting only: the entity's confirmed French VAT filing regime; null when not yet confirmed and for every other regime. */
+  vatRegime?: string | null;
+  /** fr_ereporting only: the valid `vatRegime` values; [] for every other regime. */
+  vatRegimeOptions?: string[];
+  /**
+   * fr_ereporting only: true when each daily B2C aggregate line is reported with the taxable base the VAT
+   * return derives (VAT / rate, rounded). Tax amounts and transactions are never changed. false by default;
+   * null for every other regime.
+   */
+  reconcileBaseToVatReturn: boolean | null;
 }
 
 export interface ReportingObligationsVocabulary {
@@ -2891,6 +2901,14 @@ export type ReportingObligationPatch =
        * ('batch_review') applies. A change never affects a batch that is already open.
        */
       submissionMode?: RegimeSubmissionMode;
+      /** fr_ereporting: required to enable it — the entity's French VAT filing regime (see `vatRegimeOptions`). */
+      vatRegime?: string;
+      /**
+       * fr_ereporting only (RECONCILE_BASE_FR_ONLY 400 for any other regime). true reports each daily line's
+       * taxable base as VAT / rate rounded, matching the VAT return; the tax amount is untouched. Default false.
+       * For an already-enabled regime send it together with the current `enabled`, `effectiveFrom` and `vatRegime`.
+       */
+      reconcileBaseToVatReturn?: boolean;
     };
 
 export interface UpdateReportingObligationsInput {
@@ -3026,7 +3044,58 @@ export interface ReportingBatchRecord {
   excludedBy: { reason: string; actor: string | null; at: string; movedToPeriodId: string | null } | null;
 }
 
+/** One daily B2C aggregate line of a France e-reporting batch. */
+export interface ReportingAggregateB2cLine {
+  date: string;
+  currency: string;
+  taxRate: number | null;
+  frTransactionType: string;
+  supplyKind?: string | null;
+  typeLabel: string;
+  /** The REPORTED base: with `reconcileBaseToVatReturn` on, `sentTaxableBase` + `roundingAdjustment`. */
+  taxableBase: number;
+  taxAmount: number;
+  /** Present only when `reconcileBaseToVatReturn` is on: the base the client sent. */
+  sentTaxableBase?: number;
+  /** Present only when `reconcileBaseToVatReturn` is on: reported minus sent base (0 when none was needed). */
+  roundingAdjustment?: number;
+}
+
+/** Totals of the rounding adjustment per currency; present on a batch only when `reconcileBaseToVatReturn` is on. */
+export interface ReportingAggregateRounding {
+  byCurrency: Array<{ currency: string; totalAdjustment: number; daysAdjusted: number }>;
+}
+
+export interface ReportingAggregateCrossBorderLine {
+  id: string;
+  date: string;
+  currency: string;
+  frTransactionType: string;
+  typeLabel: string;
+  taxRate: number | null;
+  taxableBase: number;
+  taxAmount: number;
+  grossAmount: number | null;
+  sourceReference: string | null;
+  customerCountry: string | null;
+  customerVatNumber: string | null;
+}
+
+/** Totals and drilldown of a France e-reporting batch (null on a Spain SII batch, which lists `records`). */
+export interface ReportingBatchAggregate {
+  /** null unless the entity reconciles its reported base to the VAT return. */
+  rounding: ReportingAggregateRounding | null;
+  byCurrency: Array<{ currency: string; taxableBase: number; taxAmount: number }>;
+  byRateAndType: Array<{ frTransactionType: string; typeLabel: string; taxRate: number | null; currency: string; taxableBase: number; taxAmount: number }>;
+  drilldown: {
+    b2cAggregates: ReportingAggregateB2cLine[];
+    crossBorderInvoices: ReportingAggregateCrossBorderLine[];
+  };
+}
+
 export interface ReportingBatchDetail extends ReportingBatch {
+  /** France e-reporting batches only; null for a Spain SII batch. */
+  aggregate?: ReportingBatchAggregate | null;
   reviewedBy: string | null;
   reviewedAt: string | null;
   /** Optimistic-concurrency token — echo it on confirmReportingBatch (409 BATCH_STALE otherwise). */

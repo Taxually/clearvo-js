@@ -6,6 +6,15 @@ Packages in this repo are versioned independently. Dates are release-prep dates;
 
 **2026-11-10 release: `@clearvo/sdk` 0.7.0, `@clearvo/mcp` 0.8.0, `@clearvo/cli` 0.7.0** (previous npm versions: 0.6.0, 0.7.0, 0.6.0). One combined minor release of the "Unreleased" blocks below (fix an invoice with one call, opt-in platform rules, retry with master data, country coverage list); all of their backend changes are live in production. **Type-level breaking change:** `seller` is removed from `TaxCalculateRequest` (SDK) and the `calculate_tax` input schema (MCP); send `supplier` instead.
 
+## Unreleased — France e-reporting rounding adjustment (publish after the backend PR is live)
+
+A new per-entity setting, `reconcileBaseToVatReturn` (France e-reporting only, off by default), reports each daily B2C aggregate line with the taxable base the VAT return derives (VAT divided by the rate, rounded) so the e-reporting base reconciles to the return. Tax amounts and transactions never change.
+
+- SDK: `ReportingObligation.reconcileBaseToVatReturn` (`boolean | null`, null for other regimes; also `vatRegime` and `vatRegimeOptions` for fr_ereporting) and the same field on the `updateReportingObligations` object form (an already-enabled regime must also send its current `enabled`, `effectiveFrom` and `vatRegime`; any other regime is refused `RECONCILE_BASE_FR_ONLY`). `ReportingBatchDetail.aggregate` is now typed: `aggregate.rounding` (per-currency total adjustment and days adjusted, null when the setting is off) and, on each `drilldown.b2cAggregates` line, optional `sentTaxableBase` and `roundingAdjustment` (`taxableBase` is then the reported base).
+- MCP: `get_reporting_obligations`, `update_reporting_obligations` and `list_reporting_batches` descriptions and the `obligations` input schema document the setting and the new batch fields.
+- CLI: not needed, the CLI has no reporting-obligations or batch-detail command.
+- npm release needs: minor bump `@clearvo/sdk` 0.18.0, `@clearvo/mcp` 0.19.0, `@clearvo/cli` 0.18.0 (on npm today: 0.17.0, 0.18.0, 0.17.0); publish runs from CI after the backend release. Not published.
+
 ## Unreleased — monthly per-state tax summary (publish after the backend PR is live)
 
 `GET /v1/tax/calculations/summary?month=YYYY-MM` returns the entity's sale calculations for one calendar month totalled per country, region (US state) and currency: count, sales before tax, tax and total including tax, plus a total per currency (currencies are never added together). It lets you check a tax return against Clearvo without exporting and summing the transactions.

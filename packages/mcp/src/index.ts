@@ -3148,7 +3148,10 @@ const BASE_TOOLS = [
       'whether the entity is registered in that country (registered: false means toggling is not yet meaningful — ' +
       'point the user at add_registration first), effectiveFrom (the date the regime actually started applying, ' +
       'null if never enabled), submissionMode, and setupStatus/setupStatusNote (an internal ops-set progress ' +
-      'note — read-only here; update_reporting_obligations cannot set it). No regime defaults to enabled — a ' +
+      'note — read-only here; update_reporting_obligations cannot set it), and — fr_ereporting only — vatRegime ' +
+      '(the entity\'s confirmed French VAT filing regime; null if not yet confirmed) plus vatRegimeOptions (the valid values) ' +
+      'and reconcileBaseToVatReturn (true when each daily line is reported with the taxable base ' +
+      'the VAT return derives, VAT / rate; tax amounts are never changed; false by default; null for other regimes). No regime defaults to enabled — a ' +
       'missing/false row genuinely means the customer has not turned it on, never an inferred default. Each ' +
       'entry also carries registrationGate: null when registered is true, otherwise ' +
       '{ message, fixUrl } — an absolute URL to send the user to before attempting to enable this regime. Note: ' +
@@ -3164,7 +3167,10 @@ const BASE_TOOLS = [
       'Enable or disable domestic e-reporting/e-invoicing regimes for this entity (currently fr_ereporting, ' +
       'es_sii, es_verifactu, and pt_efatura). Call get_reporting_obligations first to see current state. Pass obligations as ' +
       'an object keyed by regime code, each value either `true`/`false` (disable-only shorthand) or an object ' +
-      '{ enabled, effectiveFrom, submissionMode }. ENABLING A REGIME REQUIRES effectiveFrom (an ISO date, YYYY-MM-DD) ' +
+      '{ enabled, effectiveFrom, submissionMode, vatRegime, reconcileBaseToVatReturn }. reconcileBaseToVatReturn (fr_ereporting only, boolean, ' +
+      'default false) reports each daily line\'s taxable base as VAT / rate rounded, matching the VAT return, with the tax amount untouched; ' +
+      'any other regime fails RECONCILE_BASE_FR_ONLY. Send it together with the current enabled/effectiveFrom/vatRegime values of an already-enabled regime. ' +
+      'ENABLING A REGIME REQUIRES effectiveFrom (an ISO date, YYYY-MM-DD) ' +
       '— ask the user when the obligation should start applying rather than guessing; the call fails with ' +
       'EFFECTIVE_FROM_REQUIRED otherwise. submissionMode must be one this regime allows (es_sii allows ' +
       '"immediate", "batch_auto" and "batch_review" — default "batch_review": nothing is sent until a human confirms the ' +
@@ -3188,7 +3194,7 @@ const BASE_TOOLS = [
       properties: {
         obligations: {
           type: 'object',
-          description: 'Map of regime code -> boolean or { enabled, effectiveFrom, submissionMode }. See tool description for the enabling rules.',
+          description: 'Map of regime code -> boolean or { enabled, effectiveFrom, submissionMode, vatRegime, reconcileBaseToVatReturn }. vatRegime is required to enable fr_ereporting. See tool description for the enabling rules.',
         },
         confirm: { type: 'boolean', description: 'Set true once the user has reviewed these obligations — marks the "Tax Reporting" Getting Started step complete, independent of whether any value changed.' },
         force: { type: 'boolean', description: 'Set true to disable es_sii anyway despite an OBLIGATION_HAS_PENDING_BATCH 409 — confirm with the user first, since a pending batch still needs their attention.' },
@@ -3207,7 +3213,9 @@ const BASE_TOOLS = [
       'server-computed overdueLabel ("N Spanish business days overdue") wherever a deadline has passed — never ' +
       'reconstruct these from the raw status codes. A batch_review batch in status ready_for_review is waiting ' +
       'for a human confirm (POST /v1/reporting-batches/{id}/confirm with its snapshotVersion) — nothing is sent ' +
-      'to AEAT until then.',
+      'to AEAT until then. A France e-reporting batch\'s detail carries aggregate instead of records; when the entity reconciles its taxable ' +
+      'base to the VAT return, aggregate.rounding totals the adjustment per currency and each aggregate.drilldown.b2cAggregates line adds ' +
+      'sentTaxableBase and roundingAdjustment (its taxableBase is then the reported base).',
     inputSchema: {
       type: 'object' as const,
       properties: {
